@@ -5,6 +5,7 @@ FIFA-inspired Next.js front end with Supabase-backed lobbies (replacing the earl
 ## Stack
 
 - Next.js 15 (App Router)
+- FIFA-inspired shared UI shell (`app/components/fifa/*`, `app/theme/fifa.ts`)
 - Supabase Postgres + Realtime for create/join lobby and live player lists
 
 ## Setup

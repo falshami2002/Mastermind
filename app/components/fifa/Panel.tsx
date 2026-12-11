@@ -1,0 +1,37 @@
+"use client";
+
+import type { ReactNode } from "react";
+import { motion } from "framer-motion";
+import { FIFA_COLORS } from "@/app/theme/fifa";
+
+type Props = {
+  children: ReactNode;
+  className?: string;
+  dim?: boolean;
+  hoverLift?: boolean;
+};
+
+export function Panel({
+  children,
+  className = "",
+  dim = false,
+  hoverLift = true,
+}: Props) {
+  return (
+    <motion.div
+      whileHover={hoverLift ? { y: -1 } : undefined}
+      className={`group relative isolate overflow-hidden border ${className}`}
+      style={{
+        borderColor: FIFA_COLORS.line,
+        background: `linear-gradient(135deg, ${dim ? FIFA_COLORS.panelDim : FIFA_COLORS.panel}, #0F1319)`,
+        boxShadow: "0 1px 0 rgba(255,255,255,0.03)",
+      }}
+    >
+      <div
+        className="absolute inset-0 z-0 opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none"
+        style={{ background: `linear-gradient(135deg, ${FIFA_COLORS.gold1}, ${FIFA_COLORS.gold2})` }}
+      />
+      <div className="relative z-10">{children}</div>
+    </motion.div>
+  );
+}

@@ -1,16 +1,50 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useSearchParams } from "next/navigation";
 import { createLobby, joinLobby } from "@/lib/lobby-api";
 import { useLobbyRealtime } from "@/app/components/useLobbyRealtime";
 import type { LobbyWithPlayers } from "@/lib/supabase/types";
+import { FifaShell } from "@/app/components/fifa/FifaShell";
+import { Panel } from "@/app/components/fifa/Panel";
+import { FifaButton } from "@/app/components/fifa/FifaButton";
+import { FifaField } from "@/app/components/fifa/FifaField";
+import { FIFA_COLORS } from "@/app/theme/fifa";
 
-export default function Dashboard() {
+type Mode = "create" | "join";
+
+export default function DashboardPage() {
+  return (
+    <Suspense fallback={<DashboardFallback />}>
+      <DashboardContent />
+    </Suspense>
+  );
+}
+
+function DashboardFallback() {
+  return (
+    <FifaShell active="play">
+      <div className="py-16 text-center text-[var(--fifa-sub)] uppercase tracking-[0.16em] text-sm">
+        Loading play menu…
+      </div>
+    </FifaShell>
+  );
+}
+
+function DashboardContent() {
+  const searchParams = useSearchParams();
+  const initialMode = searchParams.get("mode") === "join" ? "join" : "create";
+
+  const [mode, setMode] = useState<Mode>(initialMode);
   const [displayName, setDisplayName] = useState("");
   const [joinCode, setJoinCode] = useState("");
   const [activeLobby, setActiveLobby] = useState<LobbyWithPlayers | null>(null);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setMode(searchParams.get("mode") === "join" ? "join" : "create");
+  }, [searchParams]);
 
   const { lobby, players, isConnected, error: realtimeError } = useLobbyRealtime({
     lobbyId: activeLobby?.id ?? null,
@@ -21,7 +55,8 @@ export default function Dashboard() {
   const shownLobby = lobby ?? activeLobby;
   const playerCountLabel = useMemo(() => {
     if (!shownLobby) return "";
-    return `${players.length || shownLobby.players.length}/${shownLobby.max_players}`;
+    const count = players.length || shownLobby.players.length;
+    return `${count}/${shownLobby.max_players}`;
   }, [players.length, shownLobby]);
 
   async function onCreate(event: FormEvent) {
@@ -54,174 +89,173 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="w-full min-h-screen max-w-screen bg-base-200 grid grid-cols-1 lg:grid-cols-[1fr_auto_1fr] place-items-center">
-      <div className="grid grid-rows-[auto_auto] col-start-1 h-full w-full box-border p-6 md:p-10 gap-6">
-        <PlayerCard displayName={displayName} onDisplayNameChange={setDisplayName} />
-        <QueueCard
-          displayName={displayName}
-          joinCode={joinCode}
-          onJoinCodeChange={setJoinCode}
-          busy={busy}
-          error={formError}
-          onCreate={onCreate}
-          onJoin={onJoin}
-        />
-      </div>
-      <div className="hidden lg:block divider divider-horizontal pt-10 pb-10" />
-      <div className="grid grid-rows-1 lg:col-start-3 place-items-center h-full w-full p-6 md:p-10">
-        <LobbyCard
-          lobby={shownLobby}
-          players={players.length ? players : shownLobby?.players ?? []}
-          playerCountLabel={playerCountLabel}
-          isConnected={isConnected}
-          realtimeError={realtimeError}
-        />
-      </div>
-    </div>
-  );
-}
-
-function PlayerCard({
-  displayName,
-  onDisplayNameChange,
-}: {
-  displayName: string;
-  onDisplayNameChange: (value: string) => void;
-}) {
-  return (
-    <div className="card bg-base-100 shadow-sm w-full">
-      <div className="card-body gap-3">
-        <h2 className="card-title">Player</h2>
-        <p className="text-sm opacity-70">
-          Pick a display name used when you create or join a lobby.
+    <FifaShell active="play">
+      <header className="mb-6 pt-2">
+        <p className="text-[11px] uppercase tracking-[0.2em] text-[var(--fifa-gold-1)]">Play menu</p>
+        <h1 className="fifa-display text-4xl md:text-5xl text-white mt-1">HEAD TO HEAD</h1>
+        <p className="mt-2 max-w-xl text-sm text-[var(--fifa-sub)]">
+          Set your name, create or join a lobby, then wait for the squad to fill.
         </p>
-        <label className="form-control w-full">
-          <span className="label-text mb-1">Display name</span>
-          <input
-            className="input input-bordered w-full"
-            value={displayName}
-            onChange={(event) => onDisplayNameChange(event.target.value)}
-            placeholder="e.g. Firas"
-            maxLength={24}
-          />
-        </label>
-      </div>
-    </div>
-  );
-}
+      </header>
 
-function QueueCard({
-  displayName,
-  joinCode,
-  onJoinCodeChange,
-  busy,
-  error,
-  onCreate,
-  onJoin,
-}: {
-  displayName: string;
-  joinCode: string;
-  onJoinCodeChange: (value: string) => void;
-  busy: boolean;
-  error: string | null;
-  onCreate: (event: FormEvent) => void;
-  onJoin: (event: FormEvent) => void;
-}) {
-  const disabled = busy || displayName.trim().length < 2;
-
-  return (
-    <div className="card bg-base-100 shadow-sm w-full">
-      <div className="card-body gap-4">
-        <h2 className="card-title">Lobby queue</h2>
-        <p className="text-sm opacity-70">
-          Backed by Supabase once env vars are set. Without them, actions return a clear
-          configuration error.
-        </p>
-
-        <form className="flex flex-col gap-3" onSubmit={onCreate}>
-          <button className="btn btn-primary" type="submit" disabled={disabled}>
-            {busy ? "Working…" : "Create lobby"}
-          </button>
-        </form>
-
-        <div className="divider my-0">or</div>
-
-        <form className="flex flex-col gap-3" onSubmit={onJoin}>
-          <label className="form-control w-full">
-            <span className="label-text mb-1">Lobby code</span>
-            <input
-              className="input input-bordered w-full uppercase tracking-widest"
-              value={joinCode}
-              onChange={(event) => onJoinCodeChange(event.target.value.toUpperCase())}
-              placeholder="ABC123"
-              maxLength={8}
-            />
-          </label>
-          <button className="btn btn-neutral" type="submit" disabled={disabled || joinCode.trim().length < 4}>
-            {busy ? "Working…" : "Join lobby"}
-          </button>
-        </form>
-
-        {error ? <p className="text-error text-sm">{error}</p> : null}
-      </div>
-    </div>
-  );
-}
-
-function LobbyCard({
-  lobby,
-  players,
-  playerCountLabel,
-  isConnected,
-  realtimeError,
-}: {
-  lobby: LobbyWithPlayers | null;
-  players: LobbyWithPlayers["players"];
-  playerCountLabel: string;
-  isConnected: boolean;
-  realtimeError: string | null;
-}) {
-  return (
-    <div className="card bg-base-100 shadow-sm h-full w-full min-h-72">
-      <div className="card-body gap-4">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2 className="card-title">Active lobby</h2>
-            <p className="text-sm opacity-70">
-              Live player list via Supabase Realtime.
-            </p>
-          </div>
-          {lobby ? (
-            <span className={`badge ${isConnected ? "badge-success" : "badge-ghost"}`}>
-              {isConnected ? "live" : "idle"}
-            </span>
-          ) : null}
-        </div>
-
-        {!lobby ? (
-          <p className="opacity-60">Create or join a lobby to see players here.</p>
-        ) : (
-          <>
-            <div className="flex flex-wrap gap-2 text-sm">
-              <span className="badge badge-outline tracking-widest">{lobby.code}</span>
-              <span className="badge badge-outline">{lobby.status}</span>
-              <span className="badge badge-outline">{playerCountLabel} players</span>
+      <div className="grid grid-cols-12 gap-5">
+        <Panel className="col-span-12 lg:col-span-4" hoverLift={false}>
+          <div className="p-6 md:p-7 flex flex-col gap-5">
+            <div>
+              <h2 className="fifa-display text-2xl tracking-[0.08em] text-white">PLAYER</h2>
+              <p className="mt-1 text-sm text-[var(--fifa-sub)]">
+                This name shows up in the live lobby list.
+              </p>
             </div>
-            <ul className="menu bg-base-200 rounded-box w-full">
-              {players.map((player) => (
-                <li key={player.id}>
-                  <span className="justify-between">
-                    {player.display_name}
-                    {player.is_host ? <span className="badge badge-primary badge-sm">host</span> : null}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
+            <FifaField
+              label="Display name"
+              value={displayName}
+              onChange={(event) => setDisplayName(event.target.value)}
+              placeholder="e.g. Firas"
+              maxLength={24}
+              autoComplete="nickname"
+            />
+          </div>
+        </Panel>
 
-        {realtimeError ? <p className="text-warning text-sm">{realtimeError}</p> : null}
+        <Panel className="col-span-12 lg:col-span-4" hoverLift={false}>
+          <div className="p-6 md:p-7 flex flex-col gap-5">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="fifa-display text-2xl tracking-[0.08em] text-white">LOBBY</h2>
+                <p className="mt-1 text-sm text-[var(--fifa-sub)]">Create a room or enter a code.</p>
+              </div>
+              <div className="flex border border-white/15 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setMode("create")}
+                  className={`px-3 py-1.5 text-[11px] uppercase tracking-[0.14em] font-semibold ${
+                    mode === "create"
+                      ? "bg-[var(--fifa-gold-1)] text-black"
+                      : "bg-black/30 text-white/70 hover:text-white"
+                  }`}
+                >
+                  Create
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode("join")}
+                  className={`px-3 py-1.5 text-[11px] uppercase tracking-[0.14em] font-semibold ${
+                    mode === "join"
+                      ? "bg-[var(--fifa-gold-1)] text-black"
+                      : "bg-black/30 text-white/70 hover:text-white"
+                  }`}
+                >
+                  Join
+                </button>
+              </div>
+            </div>
+
+            {mode === "create" ? (
+              <form className="flex flex-col gap-4" onSubmit={onCreate}>
+                <p className="text-sm text-[var(--fifa-sub)]">
+                  Hosts get a shareable code after the lobby opens.
+                </p>
+                <FifaButton
+                  type="submit"
+                  variant="solid"
+                  disabled={busy || displayName.trim().length < 2}
+                >
+                  {busy ? "Working…" : "Create lobby"}
+                </FifaButton>
+              </form>
+            ) : (
+              <form className="flex flex-col gap-4" onSubmit={onJoin}>
+                <FifaField
+                  label="Lobby code"
+                  value={joinCode}
+                  onChange={(event) => setJoinCode(event.target.value.toUpperCase())}
+                  placeholder="ABC123"
+                  maxLength={8}
+                  className="uppercase tracking-[0.2em]"
+                />
+                <FifaButton
+                  type="submit"
+                  variant="solid"
+                  disabled={busy || displayName.trim().length < 2 || joinCode.trim().length < 4}
+                >
+                  {busy ? "Working…" : "Join lobby"}
+                </FifaButton>
+              </form>
+            )}
+
+            {formError ? (
+              <p className="text-sm" style={{ color: FIFA_COLORS.danger }}>
+                {formError}
+              </p>
+            ) : null}
+          </div>
+        </Panel>
+
+        <Panel className="col-span-12 lg:col-span-4 min-h-72" hoverLift={false}>
+          <div className="p-6 md:p-7 flex flex-col gap-4 h-full">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="fifa-display text-2xl tracking-[0.08em] text-white">SQUAD</h2>
+                <p className="mt-1 text-sm text-[var(--fifa-sub)]">Live roster via Realtime.</p>
+              </div>
+              {shownLobby ? (
+                <span
+                  className="text-[11px] uppercase tracking-[0.16em] px-2 py-1 border"
+                  style={{
+                    color: isConnected ? FIFA_COLORS.success : FIFA_COLORS.sub,
+                    borderColor: isConnected ? "rgba(91,211,154,0.45)" : "rgba(255,255,255,0.15)",
+                  }}
+                >
+                  {isConnected ? "Live" : "Idle"}
+                </span>
+              ) : null}
+            </div>
+
+            {!shownLobby ? (
+              <p className="text-sm text-white/45 mt-4">
+                Create or join a lobby to see players here.
+              </p>
+            ) : (
+              <>
+                <div className="flex flex-wrap gap-2 text-[11px] uppercase tracking-[0.14em]">
+                  <span className="border border-white/20 px-2 py-1 text-[var(--fifa-gold-1)]">
+                    {shownLobby.code}
+                  </span>
+                  <span className="border border-white/20 px-2 py-1 text-white/80">
+                    {shownLobby.status}
+                  </span>
+                  <span className="border border-white/20 px-2 py-1 text-white/80">
+                    {playerCountLabel} players
+                  </span>
+                </div>
+
+                <ul className="flex flex-col gap-2 mt-1">
+                  {(players.length ? players : shownLobby.players).map((player) => (
+                    <li
+                      key={player.id}
+                      className="flex items-center justify-between gap-3 border border-white/10 bg-black/25 px-3 py-2"
+                    >
+                      <span className="font-semibold text-white">{player.display_name}</span>
+                      {player.is_host ? (
+                        <span className="text-[10px] uppercase tracking-[0.16em] text-black bg-[var(--fifa-gold-1)] px-2 py-0.5">
+                          Host
+                        </span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+
+            {realtimeError ? (
+              <p className="text-sm mt-auto" style={{ color: FIFA_COLORS.gold2 }}>
+                {realtimeError}
+              </p>
+            ) : null}
+          </div>
+        </Panel>
       </div>
-    </div>
+    </FifaShell>
   );
 }
