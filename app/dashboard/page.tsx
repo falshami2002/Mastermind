@@ -1,7 +1,7 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState, type FormEvent } from "react";
-import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useMemo, useState, type FormEvent } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { createLobby, joinLobby } from "@/lib/lobby-api";
 import { useLobbyRealtime } from "@/app/components/useLobbyRealtime";
 import type { LobbyWithPlayers } from "@/lib/supabase/types";
@@ -32,19 +32,26 @@ function DashboardFallback() {
 }
 
 function DashboardContent() {
+  const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
-  const initialMode = searchParams.get("mode") === "join" ? "join" : "create";
+  const mode: Mode = searchParams.get("mode") === "join" ? "join" : "create";
 
-  const [mode, setMode] = useState<Mode>(initialMode);
+  const setMode = useCallback(
+    (next: Mode) => {
+      const params = new URLSearchParams(searchParams.toString());
+      params.set("mode", next);
+      const query = params.toString();
+      router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+    },
+    [pathname, router, searchParams],
+  );
+
   const [displayName, setDisplayName] = useState("");
   const [joinCode, setJoinCode] = useState("");
   const [activeLobby, setActiveLobby] = useState<LobbyWithPlayers | null>(null);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setMode(searchParams.get("mode") === "join" ? "join" : "create");
-  }, [searchParams]);
 
   const { lobby, players, isConnected, error: realtimeError } = useLobbyRealtime({
     lobbyId: activeLobby?.id ?? null,

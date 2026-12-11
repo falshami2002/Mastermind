@@ -25,7 +25,7 @@ export type FifaNavId = "home" | "play" | "login" | "signup";
 
 export const FIFA_NAV: { id: FifaNavId; label: string; href: string }[] = [
   { id: "home", label: "HOME", href: "/" },
-  { id: "play", label: "PLAY", href: "/dashboard" },
+  { id: "play", label: "PLAY", href: "/dashboard?mode=create" },
   { id: "login", label: "LOGIN", href: "/login" },
   { id: "signup", label: "SIGN UP", href: "/signup" },
 ];

@@ -8,6 +8,7 @@ type Props = {
   children: ReactNode;
   className?: string;
   dim?: boolean;
+  /** Home-style lift + gold wash. Disable on forms so text stays readable. */
   hoverLift?: boolean;
 };
 
@@ -20,17 +21,19 @@ export function Panel({
   return (
     <motion.div
       whileHover={hoverLift ? { y: -1 } : undefined}
-      className={`group relative isolate overflow-hidden border ${className}`}
+      className={`relative isolate overflow-hidden border ${hoverLift ? "group" : ""} ${className}`}
       style={{
         borderColor: FIFA_COLORS.line,
         background: `linear-gradient(135deg, ${dim ? FIFA_COLORS.panelDim : FIFA_COLORS.panel}, #0F1319)`,
         boxShadow: "0 1px 0 rgba(255,255,255,0.03)",
       }}
     >
-      <div
-        className="absolute inset-0 z-0 opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none"
-        style={{ background: `linear-gradient(135deg, ${FIFA_COLORS.gold1}, ${FIFA_COLORS.gold2})` }}
-      />
+      {hoverLift ? (
+        <div
+          className="absolute inset-0 z-0 opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none"
+          style={{ background: `linear-gradient(135deg, ${FIFA_COLORS.gold1}, ${FIFA_COLORS.gold2})` }}
+        />
+      ) : null}
       <div className="relative z-10">{children}</div>
     </motion.div>
   );
