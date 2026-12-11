@@ -199,8 +199,12 @@ begin
   where lobby_id = v_lobby.id;
 
   if v_count >= v_lobby.max_players then
+    -- Return an error payload instead of RAISE so the status update commits.
     update public.lobbies set status = 'full' where id = v_lobby.id;
-    raise exception 'Lobby is full.' using errcode = 'P0001';
+    return jsonb_build_object(
+      'error', 'Lobby is full.',
+      'http_status', 409
+    );
   end if;
 
   if exists (

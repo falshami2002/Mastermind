@@ -3,7 +3,7 @@ import { normalizeDisplayName, normalizeLobbyCode } from "@/lib/lobbies";
 import { isSupabaseConfigured, supabaseConfigErrorMessage } from "@/lib/supabase/env";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type { LobbyWithPlayers } from "@/lib/supabase/types";
-import { mapRpcError } from "@/lib/supabase/rpc";
+import { mapRpcError, mapRpcResultPayload } from "@/lib/supabase/rpc";
 
 export const runtime = "nodejs";
 
@@ -49,7 +49,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: mapped.message }, { status: mapped.status });
     }
 
-    return NextResponse.json({ lobby: data as LobbyWithPlayers }, { status: 200 });
+    const result = mapRpcResultPayload(data);
+    if (!result.ok) {
+      return NextResponse.json({ error: result.message }, { status: result.status });
+    }
+
+    return NextResponse.json({ lobby: result.lobby as LobbyWithPlayers }, { status: 200 });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to join lobby.";
     return NextResponse.json({ error: message }, { status: 500 });
