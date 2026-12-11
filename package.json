@@ -9,7 +9,7 @@
     "lint": "next lint"
   },
   "dependencies": {
-    "aws-sdk": "^2.1692.0",
+    "@supabase/supabase-js": "^2.120.0",
     "daisyui": "^5.0.50",
     "framer-motion": "^12.23.12",
     "lucide-react": "^0.544.0",

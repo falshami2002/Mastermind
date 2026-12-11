@@ -1,0 +1,40 @@
+import type { LobbyWithPlayers } from "@/lib/supabase/types";
+
+type LobbyResponse = {
+  lobby?: LobbyWithPlayers;
+  error?: string;
+};
+
+async function postLobby(
+  path: string,
+  body: Record<string, unknown>,
+): Promise<LobbyWithPlayers> {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+  const payload = (await response.json()) as LobbyResponse;
+  if (!response.ok || !payload.lobby) {
+    throw new Error(payload.error || `Request failed (${response.status})`);
+  }
+  return payload.lobby;
+}
+
+export function createLobby(displayName: string, maxPlayers = 4) {
+  return postLobby("/api/create-lobby", { displayName, maxPlayers });
+}
+
+export function joinLobby(code: string, displayName: string) {
+  return postLobby("/api/join-lobby", { code, displayName });
+}
+
+export async function getLobby(code: string): Promise<LobbyWithPlayers> {
+  const response = await fetch(`/api/lobby/${encodeURIComponent(code)}`);
+  const payload = (await response.json()) as LobbyResponse;
+  if (!response.ok || !payload.lobby) {
+    throw new Error(payload.error || `Request failed (${response.status})`);
+  }
+  return payload.lobby;
+}
