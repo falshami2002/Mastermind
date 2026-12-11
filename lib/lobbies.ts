@@ -9,7 +9,11 @@ export function normalizeDisplayName(name: string): string {
 }
 
 export function normalizeLobbyCode(code: string): string {
-  return code.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+  return code
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "")
+    .slice(0, 8);
 }
 
 export function generateLobbyCode(length = 6): string {
@@ -51,11 +55,7 @@ export async function fetchLobbyByCode(
   supabase: SupabaseClient<Database>,
   code: string,
 ): Promise<Lobby | null> {
-  const { data, error } = await supabase
-    .from("lobbies")
-    .select("*")
-    .eq("code", code)
-    .maybeSingle();
+  const { data, error } = await supabase.from("lobbies").select("*").eq("code", code).maybeSingle();
 
   if (error) throw error;
   return (data as Lobby | null) ?? null;

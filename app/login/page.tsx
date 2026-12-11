@@ -31,7 +31,10 @@ export default function LogInPage() {
             <FifaField label="Password" type="password" name="password" placeholder="••••••••" />
 
             <div className="flex items-center justify-between gap-3 text-sm">
-              <button type="button" className="text-[var(--fifa-sub)] hover:text-[var(--fifa-gold-1)]">
+              <button
+                type="button"
+                className="text-[var(--fifa-sub)] hover:text-[var(--fifa-gold-1)]"
+              >
                 Forgot password?
               </button>
               <Link href="/signup" className="text-[var(--fifa-gold-1)] hover:text-white">

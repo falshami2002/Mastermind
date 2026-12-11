@@ -12,12 +12,7 @@ type Props = {
   hoverLift?: boolean;
 };
 
-export function Panel({
-  children,
-  className = "",
-  dim = false,
-  hoverLift = true,
-}: Props) {
+export function Panel({ children, className = "", dim = false, hoverLift = true }: Props) {
   return (
     <motion.div
       whileHover={hoverLift ? { y: -1 } : undefined}
@@ -31,7 +26,9 @@ export function Panel({
       {hoverLift ? (
         <div
           className="absolute inset-0 z-0 opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none"
-          style={{ background: `linear-gradient(135deg, ${FIFA_COLORS.gold1}, ${FIFA_COLORS.gold2})` }}
+          style={{
+            background: `linear-gradient(135deg, ${FIFA_COLORS.gold1}, ${FIFA_COLORS.gold2})`,
+          }}
         />
       ) : null}
       <div className="relative z-10">{children}</div>

@@ -26,9 +26,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className={`${bebas.variable} ${rajdhani.variable} antialiased`}>
-        {children}
-      </body>
+      <body className={`${bebas.variable} ${rajdhani.variable} antialiased`}>{children}</body>
     </html>
   );
 }
