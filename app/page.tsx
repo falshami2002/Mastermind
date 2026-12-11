@@ -72,9 +72,11 @@ function DockedNav() {
 function Panel({
   children,
   className = "",
+  dim = false,
 }: {
   children: React.ReactNode;
   className?: string;
+  dim?: boolean;
 }) {
   return (
     <motion.div
@@ -82,7 +84,7 @@ function Panel({
       className={`group relative isolate overflow-hidden border ${className}`}
       style={{
         borderColor: COLORS.line,
-        background: `linear-gradient(135deg, ${COLORS.panel}, #0F1319)`,
+        background: `linear-gradient(135deg, ${dim ? COLORS.panelDim : COLORS.panel}, #0F1319)`,
         boxShadow: "0 1px 0 rgba(255,255,255,0.03)",
       }}
     >
