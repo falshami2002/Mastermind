@@ -16,11 +16,7 @@ type Options = {
  * Subscribes to lobby_players changes for a lobby via Supabase Realtime.
  * Replaces the former API Gateway WebSocket hook.
  */
-export function useLobbyRealtime({
-  lobbyId,
-  enabled = true,
-  initialLobby = null,
-}: Options) {
+export function useLobbyRealtime({ lobbyId, enabled = true, initialLobby = null }: Options) {
   const [lobby, setLobby] = useState<LobbyWithPlayers | null>(initialLobby);
   const [players, setPlayers] = useState<LobbyPlayer[]>(initialLobby?.players ?? []);
   const [isConnected, setIsConnected] = useState(false);

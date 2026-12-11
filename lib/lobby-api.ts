@@ -5,10 +5,7 @@ type LobbyResponse = {
   error?: string;
 };
 
-async function postLobby(
-  path: string,
-  body: Record<string, unknown>,
-): Promise<LobbyWithPlayers> {
+async function postLobby(path: string, body: Record<string, unknown>): Promise<LobbyWithPlayers> {
   const response = await fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

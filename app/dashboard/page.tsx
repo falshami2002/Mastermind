@@ -53,7 +53,12 @@ function DashboardContent() {
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const { lobby, players, isConnected, error: realtimeError } = useLobbyRealtime({
+  const {
+    lobby,
+    players,
+    isConnected,
+    error: realtimeError,
+  } = useLobbyRealtime({
     lobbyId: activeLobby?.id ?? null,
     enabled: Boolean(activeLobby?.id),
     initialLobby: activeLobby,
@@ -98,7 +103,9 @@ function DashboardContent() {
   return (
     <FifaShell active="play">
       <header className="mb-6 pt-2">
-        <p className="text-[11px] uppercase tracking-[0.2em] text-[var(--fifa-gold-1)]">Play menu</p>
+        <p className="text-[11px] uppercase tracking-[0.2em] text-[var(--fifa-gold-1)]">
+          Play menu
+        </p>
         <h1 className="fifa-display text-4xl md:text-5xl text-white mt-1">HEAD TO HEAD</h1>
         <p className="mt-2 max-w-xl text-sm text-[var(--fifa-sub)]">
           Set your name, create or join a lobby, then wait for the squad to fill.
@@ -130,7 +137,9 @@ function DashboardContent() {
             <div className="flex items-center justify-between gap-3">
               <div>
                 <h2 className="fifa-display text-2xl tracking-[0.08em] text-white">LOBBY</h2>
-                <p className="mt-1 text-sm text-[var(--fifa-sub)]">Create a room or enter a code.</p>
+                <p className="mt-1 text-sm text-[var(--fifa-sub)]">
+                  Create a room or enter a code.
+                </p>
               </div>
               <div className="flex border border-white/15 overflow-hidden">
                 <button

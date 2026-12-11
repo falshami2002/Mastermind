@@ -26,11 +26,7 @@ export function mapRpcError(error: RpcLikeError): { status: number; message: str
   ) {
     return { status: 409, message };
   }
-  if (
-    lowered.includes("must be") ||
-    lowered.includes("required") ||
-    error.code === "22023"
-  ) {
+  if (lowered.includes("must be") || lowered.includes("required") || error.code === "22023") {
     return { status: 400, message };
   }
 

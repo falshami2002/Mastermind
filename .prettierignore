@@ -1,0 +1,12 @@
+package-lock.json
+.next
+out
+build
+node_modules
+public
+*.svg
+*.ico
+*.png
+*.jpg
+*.jpeg
+*.webp

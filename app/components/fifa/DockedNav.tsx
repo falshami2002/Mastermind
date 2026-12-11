@@ -11,7 +11,10 @@ export function DockedNav({ active = "home" }: DockedNavProps) {
   return (
     <div className="w-full pt-4">
       <div className="mx-auto w-full max-w-[1280px] px-6">
-        <nav className="relative h-12 flex items-center gap-8 px-2 md:px-6 select-none" aria-label="Primary">
+        <nav
+          className="relative h-12 flex items-center gap-8 px-2 md:px-6 select-none"
+          aria-label="Primary"
+        >
           <div className="absolute inset-x-0 top-0 h-px bg-white/25" />
 
           {FIFA_NAV.map((tab) => {
@@ -21,7 +24,9 @@ export function DockedNav({ active = "home" }: DockedNavProps) {
                 key={tab.id}
                 href={tab.href}
                 className={`group relative uppercase text-[13px] tracking-[0.14em] font-semibold pb-1 transition-colors ${
-                  isActive ? "text-[var(--fifa-gold-1)]" : "text-white/80 hover:text-[var(--fifa-gold-1)]"
+                  isActive
+                    ? "text-[var(--fifa-gold-1)]"
+                    : "text-white/80 hover:text-[var(--fifa-gold-1)]"
                 }`}
               >
                 {tab.label}

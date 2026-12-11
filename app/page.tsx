@@ -32,7 +32,10 @@ function CatalogueCard() {
       <div className="grid grid-cols-12">
         <div className="col-span-12 md:col-span-7 p-6 md:p-8 relative z-10">
           <h3 className="fifa-display text-3xl tracking-[0.08em] text-white">HEAD TO HEAD</h3>
-          <div className="mt-2 text-sm uppercase tracking-[0.12em]" style={{ color: FIFA_COLORS.sub }}>
+          <div
+            className="mt-2 text-sm uppercase tracking-[0.12em]"
+            style={{ color: FIFA_COLORS.sub }}
+          >
             Play Against a Friend
           </div>
 
