@@ -72,7 +72,22 @@ export type Database = {
       };
     };
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    Functions: {
+      create_lobby: {
+        Args: {
+          p_display_name: string;
+          p_max_players?: number;
+        };
+        Returns: LobbyWithPlayers;
+      };
+      join_lobby_by_code: {
+        Args: {
+          p_code: string;
+          p_display_name: string;
+        };
+        Returns: LobbyWithPlayers;
+      };
+    };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
   };

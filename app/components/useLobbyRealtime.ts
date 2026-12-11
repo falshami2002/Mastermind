@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
@@ -25,9 +25,12 @@ export function useLobbyRealtime({
   const [players, setPlayers] = useState<LobbyPlayer[]>(initialLobby?.players ?? []);
   const [isConnected, setIsConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const refreshGeneration = useRef(0);
 
   const refresh = useCallback(async () => {
     if (!lobbyId || !isSupabaseConfigured()) return;
+
+    const generation = ++refreshGeneration.current;
 
     try {
       const supabase = createBrowserSupabaseClient();
@@ -36,6 +39,8 @@ export function useLobbyRealtime({
         .select("*")
         .eq("id", lobbyId)
         .maybeSingle();
+
+      if (generation !== refreshGeneration.current) return;
 
       if (lobbyError) throw lobbyError;
       if (!lobbyRow) {
@@ -49,6 +54,8 @@ export function useLobbyRealtime({
         .eq("lobby_id", lobbyId)
         .order("joined_at", { ascending: true });
 
+      if (generation !== refreshGeneration.current) return;
+
       if (playersError) throw playersError;
 
       const next: LobbyWithPlayers = {
@@ -59,6 +66,7 @@ export function useLobbyRealtime({
       setPlayers(next.players);
       setError(null);
     } catch (err) {
+      if (generation !== refreshGeneration.current) return;
       setError(err instanceof Error ? err.message : "Failed to refresh lobby.");
     }
   }, [lobbyId]);
@@ -125,6 +133,7 @@ export function useLobbyRealtime({
 
     return () => {
       cancelled = true;
+      refreshGeneration.current += 1;
       if (channel) {
         void createBrowserSupabaseClient().removeChannel(channel);
       }

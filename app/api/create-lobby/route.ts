@@ -1,11 +1,9 @@
 import { NextResponse } from "next/server";
-import {
-  fetchLobbyWithPlayers,
-  generateLobbyCode,
-  normalizeDisplayName,
-} from "@/lib/lobbies";
+import { normalizeDisplayName } from "@/lib/lobbies";
 import { isSupabaseConfigured, supabaseConfigErrorMessage } from "@/lib/supabase/env";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import type { LobbyWithPlayers } from "@/lib/supabase/types";
+import { mapRpcError } from "@/lib/supabase/rpc";
 
 export const runtime = "nodejs";
 
@@ -44,52 +42,17 @@ export async function POST(request: Request) {
 
   try {
     const supabase = createServerSupabaseClient();
-
-    let lobbyId: string | null = null;
-    let lobbyCode: string | null = null;
-
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-      const code = generateLobbyCode();
-      const { data, error } = await supabase
-        .from("lobbies")
-        .insert({
-          code,
-          host_name: displayName,
-          max_players: maxPlayers,
-          status: "open",
-        })
-        .select("id, code")
-        .single();
-
-      if (!error && data) {
-        lobbyId = data.id;
-        lobbyCode = data.code;
-        break;
-      }
-
-      // Unique violation on code — retry with a new code.
-      if (error?.code !== "23505") {
-        throw error;
-      }
-    }
-
-    if (!lobbyId || !lobbyCode) {
-      return NextResponse.json(
-        { error: "Could not allocate a unique lobby code. Try again." },
-        { status: 500 },
-      );
-    }
-
-    const { error: playerError } = await supabase.from("lobby_players").insert({
-      lobby_id: lobbyId,
-      display_name: displayName,
-      is_host: true,
+    const { data, error } = await supabase.rpc("create_lobby", {
+      p_display_name: displayName,
+      p_max_players: maxPlayers,
     });
 
-    if (playerError) throw playerError;
+    if (error) {
+      const mapped = mapRpcError(error);
+      return NextResponse.json({ error: mapped.message }, { status: mapped.status });
+    }
 
-    const lobby = await fetchLobbyWithPlayers(supabase, lobbyId);
-    return NextResponse.json({ lobby }, { status: 201 });
+    return NextResponse.json({ lobby: data as LobbyWithPlayers }, { status: 201 });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to create lobby.";
     return NextResponse.json({ error: message }, { status: 500 });

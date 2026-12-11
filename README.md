@@ -17,7 +17,7 @@ cp .env.example .env.local
 
 2. Create a free [Supabase](https://supabase.com) project.
 
-3. In the Supabase SQL editor, run `supabase/schema.sql`.
+3. In the Supabase SQL editor, run `supabase/schema.sql` (creates tables, grants, Realtime replica identity, and atomic create/join RPCs).
 
 4. Paste Project Settings → API values into `.env.local`:
 
