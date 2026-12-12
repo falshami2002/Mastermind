@@ -35,6 +35,8 @@ npm run dev
 
 Open `/dashboard` to create or join a lobby. The browser keeps a local player session (`clientId` + display name + current lobby) so refresh restores membership. Without env vars, API routes return `503` with a clear configuration message.
 
+Auth: enable the Email provider under Authentication → Providers, then use `/signup` and `/login`. Display names from Auth seed the lobby player name. Share a lobby from the squad panel (copy code or invite link `/dashboard?mode=join&code=…`).
+
 ## API
 
 - `POST /api/create-lobby` `{ "displayName": "Firas", "clientId": "<uuid>", "maxPlayers": 4 }`

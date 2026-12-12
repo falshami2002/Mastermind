@@ -17,6 +17,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@supabase/ssr": "^0.8.0",
     "@supabase/supabase-js": "^2.120.0",
     "daisyui": "^5.0.50",
     "framer-motion": "^12.23.12",

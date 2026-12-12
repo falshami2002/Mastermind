@@ -14,9 +14,12 @@ import { FifaButton } from "@/app/components/fifa/FifaButton";
 import { FifaField } from "@/app/components/fifa/FifaField";
 import { FifaShell } from "@/app/components/fifa/FifaShell";
 import { Panel } from "@/app/components/fifa/Panel";
+import { useAuthUser } from "@/app/components/useAuthUser";
 import { useLobbyRealtime } from "@/app/components/useLobbyRealtime";
 import { FIFA_COLORS } from "@/app/theme/fifa";
+import { normalizeLobbyCode } from "@/lib/lobbies";
 import { createLobby, getLobby, joinLobby, leaveLobby } from "@/lib/lobby-api";
+import { buildLobbyShareUrl, copyText } from "@/lib/lobby-share";
 import type { PlayerSession } from "@/lib/player-session";
 import {
   clearLobbyMembership,
@@ -52,12 +55,20 @@ function DashboardContent() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const mode: Mode = searchParams.get("mode") === "join" ? "join" : "create";
+  const codeFromUrl = normalizeLobbyCode(searchParams.get("code") ?? "");
+  const mode: Mode =
+    searchParams.get("mode") === "join" || codeFromUrl.length >= 4
+      ? "join"
+      : "create";
+  const { displayName: authDisplayName } = useAuthUser();
 
   const setMode = useCallback(
     (next: Mode) => {
       const params = new URLSearchParams(searchParams.toString());
       params.set("mode", next);
+      if (next === "create") {
+        params.delete("code");
+      }
       const query = params.toString();
       router.replace(query ? `${pathname}?${query}` : pathname, {
         scroll: false,
@@ -68,11 +79,12 @@ function DashboardContent() {
 
   const [session, setSession] = useState<PlayerSession | null>(null);
   const [displayName, setDisplayName] = useState("");
-  const [joinCode, setJoinCode] = useState("");
+  const [joinCode, setJoinCode] = useState(codeFromUrl);
   const [activeLobby, setActiveLobby] = useState<LobbyWithPlayers | null>(null);
   const [busy, setBusy] = useState(false);
   const [restoring, setRestoring] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
+  const [shareStatus, setShareStatus] = useState<string | null>(null);
   // Bumped on each restore start and on leave so stale getLobby results are ignored.
   const restoreGenerationRef = useRef(0);
 
@@ -152,6 +164,25 @@ function DashboardContent() {
       restoreGenerationRef.current += 1;
     };
   }, [restoreSession]);
+
+  useEffect(() => {
+    if (codeFromUrl.length >= 4) {
+      setJoinCode(codeFromUrl);
+    }
+  }, [codeFromUrl]);
+
+  useEffect(() => {
+    if (!authDisplayName) {
+      return;
+    }
+    setDisplayName((current) => {
+      if (current.trim().length >= 2) {
+        return current;
+      }
+      updatePlayerSession({ displayName: authDisplayName });
+      return authDisplayName;
+    });
+  }, [authDisplayName]);
 
   const realtime = useLobbyRealtime({
     lobbyId: activeLobby?.id ?? null,
@@ -286,6 +317,7 @@ function DashboardContent() {
     setRestoring(false);
     setBusy(true);
     setFormError(null);
+    setShareStatus(null);
     try {
       await leaveLobby(lobbyId, session.clientId);
       const cleared = clearLobbyMembership();
@@ -297,6 +329,52 @@ function DashboardContent() {
       );
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function onCopyCode() {
+    if (!shownLobby) {
+      return;
+    }
+    setShareStatus(null);
+    try {
+      const ok = await copyText(shownLobby.code);
+      setShareStatus(ok ? "Code copied." : "Could not copy code.");
+    } catch {
+      setShareStatus("Could not copy code.");
+    }
+  }
+
+  async function onCopyLink() {
+    if (!shownLobby) {
+      return;
+    }
+    setShareStatus(null);
+    try {
+      const url = buildLobbyShareUrl(shownLobby.code, window.location.origin);
+      if (
+        typeof navigator !== "undefined" &&
+        typeof navigator.share === "function"
+      ) {
+        try {
+          await navigator.share({
+            title: "Join my Mastermind lobby",
+            text: `Lobby code ${shownLobby.code}`,
+            url,
+          });
+          setShareStatus("Share sheet opened.");
+          return;
+        } catch (err) {
+          // User cancel — fall through to clipboard.
+          if (err instanceof DOMException && err.name === "AbortError") {
+            return;
+          }
+        }
+      }
+      const ok = await copyText(url);
+      setShareStatus(ok ? "Invite link copied." : "Could not copy link.");
+    } catch {
+      setShareStatus("Could not copy link.");
     }
   }
 
@@ -521,6 +599,30 @@ function DashboardContent() {
                     {playerCountLabel} players
                   </span>
                 </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <FifaButton
+                    disabled={busy}
+                    onClick={() => void onCopyCode()}
+                    type="button"
+                    variant="ghost"
+                  >
+                    Copy code
+                  </FifaButton>
+                  <FifaButton
+                    disabled={busy}
+                    onClick={() => void onCopyLink()}
+                    type="button"
+                    variant="solid"
+                  >
+                    Share link
+                  </FifaButton>
+                </div>
+                {shareStatus ? (
+                  <p className="text-xs tracking-[0.08em] text-[var(--fifa-gold-1)] uppercase">
+                    {shareStatus}
+                  </p>
+                ) : null}
 
                 <ul className="mt-1 flex flex-col gap-2">
                   {roster.map((player) => {

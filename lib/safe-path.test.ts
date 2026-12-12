@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-
-/** Minimal guard used by auth redirects — keep in sync with app helpers if extracted. */
-function isSafeRelativePath(path: string) {
-  return path.startsWith("/") && !path.startsWith("//") && !path.includes("\\");
-}
+import { isSafeRelativePath } from "@/lib/safe-path";
 
 describe("isSafeRelativePath", () => {
   it("allows relative app paths", () => {
