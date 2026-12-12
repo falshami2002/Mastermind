@@ -2,7 +2,14 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { FormEvent } from "react";
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { FifaButton } from "@/app/components/fifa/FifaButton";
 import { FifaField } from "@/app/components/fifa/FifaField";
 import { FifaShell } from "@/app/components/fifa/FifaShell";
@@ -66,9 +73,16 @@ function DashboardContent() {
   const [busy, setBusy] = useState(false);
   const [restoring, setRestoring] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
+  // Bumped on each restore start and on leave so stale getLobby results are ignored.
+  const restoreGenerationRef = useRef(0);
 
   const restoreSession = useCallback(async () => {
+    const generation = ++restoreGenerationRef.current;
     const current = loadPlayerSession();
+    if (generation !== restoreGenerationRef.current) {
+      return;
+    }
+
     setSession(current);
     setDisplayName(current.displayName);
     setFormError(null);
@@ -82,7 +96,15 @@ function DashboardContent() {
     setRestoring(true);
     try {
       const lobby = await getLobby(current.lobby.code);
+      if (generation !== restoreGenerationRef.current) {
+        return;
+      }
+
       const membership = membershipFromLobby(lobby, current.lobby.playerId);
+      // Re-check before any session write — leave may have invalidated us.
+      if (generation !== restoreGenerationRef.current) {
+        return;
+      }
       if (membership) {
         const next = updatePlayerSession({
           displayName: current.displayName,
@@ -98,10 +120,16 @@ function DashboardContent() {
         setActiveLobby(null);
       }
     } catch (err) {
+      if (generation !== restoreGenerationRef.current) {
+        return;
+      }
       const message = err instanceof Error ? err.message : "";
       // Only drop the saved membership when the lobby is gone — keep it on
       // transient network/API failures so the player can retry or leave.
       if (LOBBY_GONE_RE.test(message)) {
+        if (generation !== restoreGenerationRef.current) {
+          return;
+        }
         const cleared = clearLobbyMembership();
         setSession(cleared);
         setActiveLobby(null);
@@ -112,12 +140,17 @@ function DashboardContent() {
         );
       }
     } finally {
-      setRestoring(false);
+      if (generation === restoreGenerationRef.current) {
+        setRestoring(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     void restoreSession();
+    return () => {
+      restoreGenerationRef.current += 1;
+    };
   }, [restoreSession]);
 
   const realtime = useLobbyRealtime({
@@ -248,6 +281,9 @@ function DashboardContent() {
     if (!(session && lobbyId)) {
       return;
     }
+    // Invalidate any in-flight restore before clearing membership.
+    restoreGenerationRef.current += 1;
+    setRestoring(false);
     setBusy(true);
     setFormError(null);
     try {
