@@ -5,7 +5,10 @@ type LobbyResponse = {
   error?: string;
 };
 
-async function postLobby(path: string, body: Record<string, unknown>): Promise<LobbyWithPlayers> {
+async function postLobby(
+  path: string,
+  body: Record<string, unknown>
+): Promise<LobbyWithPlayers> {
   const response = await fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -13,7 +16,7 @@ async function postLobby(path: string, body: Record<string, unknown>): Promise<L
   });
 
   const payload = (await response.json()) as LobbyResponse;
-  if (!response.ok || !payload.lobby) {
+  if (!(response.ok && payload.lobby)) {
     throw new Error(payload.error || `Request failed (${response.status})`);
   }
   return payload.lobby;
@@ -30,7 +33,7 @@ export function joinLobby(code: string, displayName: string) {
 export async function getLobby(code: string): Promise<LobbyWithPlayers> {
   const response = await fetch(`/api/lobby/${encodeURIComponent(code)}`);
   const payload = (await response.json()) as LobbyResponse;
-  if (!response.ok || !payload.lobby) {
+  if (!(response.ok && payload.lobby)) {
     throw new Error(payload.error || `Request failed (${response.status})`);
   }
   return payload.lobby;

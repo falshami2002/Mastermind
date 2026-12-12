@@ -1,4 +1,5 @@
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { createClient } from "@supabase/supabase-js";
 import {
   getSupabaseAnonKey,
   getSupabaseUrl,
@@ -15,14 +16,20 @@ export function createBrowserSupabaseClient(): SupabaseClient<Database> {
     throw new Error(supabaseConfigErrorMessage());
   }
 
-  if (browserClient) return browserClient;
+  if (browserClient) {
+    return browserClient;
+  }
 
-  browserClient = createClient<Database>(getSupabaseUrl()!, getSupabaseAnonKey()!, {
-    auth: {
-      persistSession: true,
-      autoRefreshToken: true,
-    },
-  });
+  browserClient = createClient<Database>(
+    getSupabaseUrl()!,
+    getSupabaseAnonKey()!,
+    {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+      },
+    }
+  );
 
   return browserClient;
 }

@@ -1,15 +1,16 @@
 "use client";
 
-import { Suspense, useCallback, useMemo, useState, type FormEvent } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { createLobby, joinLobby } from "@/lib/lobby-api";
-import { useLobbyRealtime } from "@/app/components/useLobbyRealtime";
-import type { LobbyWithPlayers } from "@/lib/supabase/types";
-import { FifaShell } from "@/app/components/fifa/FifaShell";
-import { Panel } from "@/app/components/fifa/Panel";
+import type { FormEvent } from "react";
+import { Suspense, useCallback, useMemo, useState } from "react";
 import { FifaButton } from "@/app/components/fifa/FifaButton";
 import { FifaField } from "@/app/components/fifa/FifaField";
+import { FifaShell } from "@/app/components/fifa/FifaShell";
+import { Panel } from "@/app/components/fifa/Panel";
+import { useLobbyRealtime } from "@/app/components/useLobbyRealtime";
 import { FIFA_COLORS } from "@/app/theme/fifa";
+import { createLobby, joinLobby } from "@/lib/lobby-api";
+import type { LobbyWithPlayers } from "@/lib/supabase/types";
 
 type Mode = "create" | "join";
 
@@ -24,7 +25,7 @@ export default function DashboardPage() {
 function DashboardFallback() {
   return (
     <FifaShell active="play">
-      <div className="py-16 text-center text-[var(--fifa-sub)] uppercase tracking-[0.16em] text-sm">
+      <div className="py-16 text-center text-sm tracking-[0.16em] text-[var(--fifa-sub)] uppercase">
         Loading play menu…
       </div>
     </FifaShell>
@@ -42,9 +43,11 @@ function DashboardContent() {
       const params = new URLSearchParams(searchParams.toString());
       params.set("mode", next);
       const query = params.toString();
-      router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+      router.replace(query ? `${pathname}?${query}` : pathname, {
+        scroll: false,
+      });
     },
-    [pathname, router, searchParams],
+    [pathname, router, searchParams]
   );
 
   const [displayName, setDisplayName] = useState("");
@@ -66,7 +69,9 @@ function DashboardContent() {
 
   const shownLobby = lobby ?? activeLobby;
   const playerCountLabel = useMemo(() => {
-    if (!shownLobby) return "";
+    if (!shownLobby) {
+      return "";
+    }
     const count = players.length || shownLobby.players.length;
     return `${count}/${shownLobby.max_players}`;
   }, [players.length, shownLobby]);
@@ -80,7 +85,9 @@ function DashboardContent() {
       setActiveLobby(next);
       setJoinCode(next.code);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Could not create lobby.");
+      setFormError(
+        err instanceof Error ? err.message : "Could not create lobby."
+      );
     } finally {
       setBusy(false);
     }
@@ -94,7 +101,9 @@ function DashboardContent() {
       const next = await joinLobby(joinCode, displayName);
       setActiveLobby(next);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Could not join lobby.");
+      setFormError(
+        err instanceof Error ? err.message : "Could not join lobby."
+      );
     } finally {
       setBusy(false);
     }
@@ -103,64 +112,71 @@ function DashboardContent() {
   return (
     <FifaShell active="play">
       <header className="mb-6 pt-2">
-        <p className="text-[11px] uppercase tracking-[0.2em] text-[var(--fifa-gold-1)]">
+        <p className="text-[11px] tracking-[0.2em] text-[var(--fifa-gold-1)] uppercase">
           Play menu
         </p>
-        <h1 className="fifa-display text-4xl md:text-5xl text-white mt-1">HEAD TO HEAD</h1>
+        <h1 className="fifa-display mt-1 text-4xl text-white md:text-5xl">
+          HEAD TO HEAD
+        </h1>
         <p className="mt-2 max-w-xl text-sm text-[var(--fifa-sub)]">
-          Set your name, create or join a lobby, then wait for the squad to fill.
+          Set your name, create or join a lobby, then wait for the squad to
+          fill.
         </p>
       </header>
 
       <div className="grid grid-cols-12 gap-5">
         <Panel className="col-span-12 lg:col-span-4" hoverLift={false}>
-          <div className="p-6 md:p-7 flex flex-col gap-5">
+          <div className="flex flex-col gap-5 p-6 md:p-7">
             <div>
-              <h2 className="fifa-display text-2xl tracking-[0.08em] text-white">PLAYER</h2>
+              <h2 className="fifa-display text-2xl tracking-[0.08em] text-white">
+                PLAYER
+              </h2>
               <p className="mt-1 text-sm text-[var(--fifa-sub)]">
                 This name shows up in the live lobby list.
               </p>
             </div>
             <FifaField
+              autoComplete="nickname"
               label="Display name"
-              value={displayName}
+              maxLength={24}
               onChange={(event) => setDisplayName(event.target.value)}
               placeholder="e.g. Firas"
-              maxLength={24}
-              autoComplete="nickname"
+              value={displayName}
             />
           </div>
         </Panel>
 
         <Panel className="col-span-12 lg:col-span-4" hoverLift={false}>
-          <div className="p-6 md:p-7 flex flex-col gap-5">
+          <div className="flex flex-col gap-5 p-6 md:p-7">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <h2 className="fifa-display text-2xl tracking-[0.08em] text-white">LOBBY</h2>
+                <h2 className="fifa-display text-2xl tracking-[0.08em] text-white">
+                  LOBBY
+                </h2>
                 <p className="mt-1 text-sm text-[var(--fifa-sub)]">
                   Create a room or enter a code.
                 </p>
               </div>
-              <div className="flex border border-white/15 overflow-hidden">
+              <div className="flex overflow-hidden border border-white/15">
                 <button
-                  type="button"
-                  onClick={() => setMode("create")}
-                  className={`px-3 py-1.5 text-[11px] uppercase tracking-[0.14em] font-semibold ${
+                  className={`px-3 py-1.5 text-[11px] font-semibold tracking-[0.14em] uppercase ${
                     mode === "create"
                       ? "bg-[var(--fifa-gold-1)] text-black"
                       : "bg-black/30 text-white/70 hover:text-white"
                   }`}
+                  onClick={() => setMode("create")}
+                  type="button"
                 >
                   Create
                 </button>
                 <button
-                  type="button"
-                  onClick={() => setMode("join")}
-                  className={`px-3 py-1.5 text-[11px] uppercase tracking-[0.14em] font-semibold ${
+                  className={`px-3 py-1.5 text-[11px] font-semibold tracking-[0.14em] uppercase ${
                     mode === "join"
                       ? "bg-[var(--fifa-gold-1)] text-black"
                       : "bg-black/30 text-white/70 hover:text-white"
                   }`}
+                  onClick={() => setMode("join")}
+                  type="button"
                 >
                   Join
                 </button>
@@ -173,9 +189,9 @@ function DashboardContent() {
                   Hosts get a shareable code after the lobby opens.
                 </p>
                 <FifaButton
+                  disabled={busy || displayName.trim().length < 2}
                   type="submit"
                   variant="solid"
-                  disabled={busy || displayName.trim().length < 2}
                 >
                   {busy ? "Working…" : "Create lobby"}
                 </FifaButton>
@@ -183,17 +199,23 @@ function DashboardContent() {
             ) : (
               <form className="flex flex-col gap-4" onSubmit={onJoin}>
                 <FifaField
+                  className="tracking-[0.2em] uppercase"
                   label="Lobby code"
-                  value={joinCode}
-                  onChange={(event) => setJoinCode(event.target.value.toUpperCase())}
-                  placeholder="ABC123"
                   maxLength={8}
-                  className="uppercase tracking-[0.2em]"
+                  onChange={(event) =>
+                    setJoinCode(event.target.value.toUpperCase())
+                  }
+                  placeholder="ABC123"
+                  value={joinCode}
                 />
                 <FifaButton
+                  disabled={
+                    busy ||
+                    displayName.trim().length < 2 ||
+                    joinCode.trim().length < 4
+                  }
                   type="submit"
                   variant="solid"
-                  disabled={busy || displayName.trim().length < 2 || joinCode.trim().length < 4}
                 >
                   {busy ? "Working…" : "Join lobby"}
                 </FifaButton>
@@ -208,19 +230,25 @@ function DashboardContent() {
           </div>
         </Panel>
 
-        <Panel className="col-span-12 lg:col-span-4 min-h-72" hoverLift={false}>
-          <div className="p-6 md:p-7 flex flex-col gap-4 h-full">
+        <Panel className="col-span-12 min-h-72 lg:col-span-4" hoverLift={false}>
+          <div className="flex h-full flex-col gap-4 p-6 md:p-7">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="fifa-display text-2xl tracking-[0.08em] text-white">SQUAD</h2>
-                <p className="mt-1 text-sm text-[var(--fifa-sub)]">Live roster via Realtime.</p>
+                <h2 className="fifa-display text-2xl tracking-[0.08em] text-white">
+                  SQUAD
+                </h2>
+                <p className="mt-1 text-sm text-[var(--fifa-sub)]">
+                  Live roster via Realtime.
+                </p>
               </div>
               {shownLobby ? (
                 <span
-                  className="text-[11px] uppercase tracking-[0.16em] px-2 py-1 border"
+                  className="border px-2 py-1 text-[11px] tracking-[0.16em] uppercase"
                   style={{
                     color: isConnected ? FIFA_COLORS.success : FIFA_COLORS.sub,
-                    borderColor: isConnected ? "rgba(91,211,154,0.45)" : "rgba(255,255,255,0.15)",
+                    borderColor: isConnected
+                      ? "rgba(91,211,154,0.45)"
+                      : "rgba(255,255,255,0.15)",
                   }}
                 >
                   {isConnected ? "Live" : "Idle"}
@@ -228,13 +256,9 @@ function DashboardContent() {
               ) : null}
             </div>
 
-            {!shownLobby ? (
-              <p className="text-sm text-white/45 mt-4">
-                Create or join a lobby to see players here.
-              </p>
-            ) : (
+            {shownLobby ? (
               <>
-                <div className="flex flex-wrap gap-2 text-[11px] uppercase tracking-[0.14em]">
+                <div className="flex flex-wrap gap-2 text-[11px] tracking-[0.14em] uppercase">
                   <span className="border border-white/20 px-2 py-1 text-[var(--fifa-gold-1)]">
                     {shownLobby.code}
                   </span>
@@ -246,26 +270,37 @@ function DashboardContent() {
                   </span>
                 </div>
 
-                <ul className="flex flex-col gap-2 mt-1">
-                  {(players.length ? players : shownLobby.players).map((player) => (
-                    <li
-                      key={player.id}
-                      className="flex items-center justify-between gap-3 border border-white/10 bg-black/25 px-3 py-2"
-                    >
-                      <span className="font-semibold text-white">{player.display_name}</span>
-                      {player.is_host ? (
-                        <span className="text-[10px] uppercase tracking-[0.16em] text-black bg-[var(--fifa-gold-1)] px-2 py-0.5">
-                          Host
+                <ul className="mt-1 flex flex-col gap-2">
+                  {(players.length ? players : shownLobby.players).map(
+                    (player) => (
+                      <li
+                        className="flex items-center justify-between gap-3 border border-white/10 bg-black/25 px-3 py-2"
+                        key={player.id}
+                      >
+                        <span className="font-semibold text-white">
+                          {player.display_name}
                         </span>
-                      ) : null}
-                    </li>
-                  ))}
+                        {player.is_host ? (
+                          <span className="bg-[var(--fifa-gold-1)] px-2 py-0.5 text-[10px] tracking-[0.16em] text-black uppercase">
+                            Host
+                          </span>
+                        ) : null}
+                      </li>
+                    )
+                  )}
                 </ul>
               </>
+            ) : (
+              <p className="mt-4 text-sm text-white/45">
+                Create or join a lobby to see players here.
+              </p>
             )}
 
             {realtimeError ? (
-              <p className="text-sm mt-auto" style={{ color: FIFA_COLORS.gold2 }}>
+              <p
+                className="mt-auto text-sm"
+                style={{ color: FIFA_COLORS.gold2 }}
+              >
                 {realtimeError}
               </p>
             ) : null}

@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { FIFA_COLORS, FIFA_NAV, type FifaNavId } from "@/app/theme/fifa";
+import type { FifaNavId } from "@/app/theme/fifa";
+import { FIFA_COLORS, FIFA_NAV } from "@/app/theme/fifa";
 
 export type DockedNavProps = {
   active?: FifaNavId;
@@ -12,8 +13,8 @@ export function DockedNav({ active = "home" }: DockedNavProps) {
     <div className="w-full pt-4">
       <div className="mx-auto w-full max-w-[1280px] px-6">
         <nav
-          className="relative h-12 flex items-center gap-8 px-2 md:px-6 select-none"
           aria-label="Primary"
+          className="relative flex h-12 items-center gap-8 px-2 select-none md:px-6"
         >
           <div className="absolute inset-x-0 top-0 h-px bg-white/25" />
 
@@ -21,18 +22,20 @@ export function DockedNav({ active = "home" }: DockedNavProps) {
             const isActive = tab.id === active;
             return (
               <Link
-                key={tab.id}
-                href={tab.href}
-                className={`group relative uppercase text-[13px] tracking-[0.14em] font-semibold pb-1 transition-colors ${
+                className={`group relative pb-1 text-[13px] font-semibold tracking-[0.14em] uppercase transition-colors ${
                   isActive
                     ? "text-[var(--fifa-gold-1)]"
                     : "text-white/80 hover:text-[var(--fifa-gold-1)]"
                 }`}
+                href={tab.href}
+                key={tab.id}
               >
                 {tab.label}
                 <span
-                  className={`absolute left-0 right-0 -top-[13px] h-px transition-opacity ${
-                    isActive ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+                  className={`absolute -top-[13px] right-0 left-0 h-px transition-opacity ${
+                    isActive
+                      ? "opacity-100"
+                      : "opacity-0 group-hover:opacity-100"
                   }`}
                   style={{
                     background: isActive

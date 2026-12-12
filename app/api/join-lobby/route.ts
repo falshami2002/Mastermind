@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
 import { normalizeDisplayName, normalizeLobbyCode } from "@/lib/lobbies";
-import { isSupabaseConfigured, supabaseConfigErrorMessage } from "@/lib/supabase/env";
+import {
+  isSupabaseConfigured,
+  supabaseConfigErrorMessage,
+} from "@/lib/supabase/env";
+import { mapRpcError, mapRpcResultPayload } from "@/lib/supabase/rpc";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type { LobbyWithPlayers } from "@/lib/supabase/types";
-import { mapRpcError, mapRpcResultPayload } from "@/lib/supabase/rpc";
 
 export const runtime = "nodejs";
 
@@ -14,7 +17,10 @@ type JoinLobbyBody = {
 
 export async function POST(request: Request) {
   if (!isSupabaseConfigured()) {
-    return NextResponse.json({ error: supabaseConfigErrorMessage() }, { status: 503 });
+    return NextResponse.json(
+      { error: supabaseConfigErrorMessage() },
+      { status: 503 }
+    );
   }
 
   let body: JoinLobbyBody;
@@ -28,12 +34,15 @@ export async function POST(request: Request) {
   const displayName = normalizeDisplayName(body.displayName ?? "");
 
   if (code.length < 4) {
-    return NextResponse.json({ error: "Lobby code is required." }, { status: 400 });
+    return NextResponse.json(
+      { error: "Lobby code is required." },
+      { status: 400 }
+    );
   }
   if (displayName.length < 2) {
     return NextResponse.json(
       { error: "displayName must be at least 2 characters." },
-      { status: 400 },
+      { status: 400 }
     );
   }
 
@@ -46,17 +55,27 @@ export async function POST(request: Request) {
 
     if (error) {
       const mapped = mapRpcError(error);
-      return NextResponse.json({ error: mapped.message }, { status: mapped.status });
+      return NextResponse.json(
+        { error: mapped.message },
+        { status: mapped.status }
+      );
     }
 
     const result = mapRpcResultPayload(data);
     if (!result.ok) {
-      return NextResponse.json({ error: result.message }, { status: result.status });
+      return NextResponse.json(
+        { error: result.message },
+        { status: result.status }
+      );
     }
 
-    return NextResponse.json({ lobby: result.lobby as LobbyWithPlayers }, { status: 200 });
+    return NextResponse.json(
+      { lobby: result.lobby as LobbyWithPlayers },
+      { status: 200 }
+    );
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Failed to join lobby.";
+    const message =
+      error instanceof Error ? error.message : "Failed to join lobby.";
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

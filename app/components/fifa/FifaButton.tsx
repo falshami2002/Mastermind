@@ -34,13 +34,13 @@ export function FifaButton({
 }: Props) {
   return (
     <button
-      type={type}
       className={[
         "inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold uppercase tracking-[0.08em]",
         "transition-colors duration-200 shadow-sm",
         VARIANT_CLASS[variant],
         className,
       ].join(" ")}
+      type={type}
       {...props}
     >
       {children}
