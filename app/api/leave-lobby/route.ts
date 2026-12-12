@@ -1,12 +1,11 @@
 import { NextResponse } from "next/server";
+import { LobbyMutationError, leaveLobbyForUser } from "@/lib/lobby-mutations";
 import { isUuid } from "@/lib/player-session";
 import {
   isSupabaseConfigured,
   supabaseConfigErrorMessage,
 } from "@/lib/supabase/env";
 import { requireAuthUser } from "@/lib/supabase/require-user";
-import { mapRpcError } from "@/lib/supabase/rpc";
-import type { LeaveLobbyResult } from "@/lib/supabase/types";
 
 export const runtime = "nodejs";
 
@@ -52,21 +51,18 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { data, error } = await auth.supabase.rpc("leave_lobby", {
-      p_lobby_id: lobbyId,
-      p_client_id: clientId || undefined,
+    const result = await leaveLobbyForUser({
+      userId: auth.user.id,
+      lobbyId,
     });
-
-    if (error) {
-      const mapped = mapRpcError(error);
+    return NextResponse.json(result, { status: 200 });
+  } catch (error) {
+    if (error instanceof LobbyMutationError) {
       return NextResponse.json(
-        { error: mapped.message },
-        { status: mapped.status }
+        { error: error.message },
+        { status: error.status }
       );
     }
-
-    return NextResponse.json(data as LeaveLobbyResult, { status: 200 });
-  } catch (error) {
     const message =
       error instanceof Error ? error.message : "Failed to leave lobby.";
     return NextResponse.json({ error: message }, { status: 500 });
