@@ -290,6 +290,8 @@ drop function if exists public.my_active_lobby(uuid);
 
 -- Drop every seat for this Auth user except an optional lobby (create/join reuse).
 -- Internal only — execute revoked from API roles below.
+-- Locks affected lobbies in id order so delete→_repair_lobby cannot deadlock
+-- with another join that already holds a different lobby lock.
 create or replace function public._leave_user_lobbies(
   p_user_id uuid,
   p_except_lobby_id uuid default null
@@ -309,8 +311,20 @@ begin
   -- Serialize leave+create/join for this Auth user (blocks overlapping double seats).
   perform pg_advisory_xact_lock(hashtextextended(p_user_id::text, 0));
 
+  -- Stable lock order before seat deletes (repair also FOR UPDATEs these rows).
+  perform 1
+  from public.lobbies l
+  where l.id in (
+    select distinct p.lobby_id
+    from public.lobby_players p
+    where p.user_id = p_user_id
+      and (p_except_lobby_id is null or p.lobby_id is distinct from p_except_lobby_id)
+  )
+  order by l.id
+  for update;
+
   for r in
-    select id, lobby_id
+    select id
     from public.lobby_players
     where user_id = p_user_id
       and (p_except_lobby_id is null or lobby_id is distinct from p_except_lobby_id)
@@ -427,6 +441,7 @@ declare
   v_count integer;
   v_existing public.lobby_players%rowtype;
   v_make_host boolean;
+  v_dest_id uuid;
 begin
   if p_user_id is null then
     raise exception 'userId is required.' using errcode = '22023';
@@ -438,10 +453,33 @@ begin
     raise exception 'displayName must be at least 2 characters.' using errcode = '22023';
   end if;
 
+  -- Serialize this user's seat moves before taking lobby locks.
+  perform pg_advisory_xact_lock(hashtextextended(p_user_id::text, 0));
+
+  select id into v_dest_id
+  from public.lobbies
+  where code = v_code;
+
+  if not found then
+    raise exception 'Lobby not found.' using errcode = 'P0002';
+  end if;
+
+  -- Lock destination + any lobbies this user is leaving, in id order, so
+  -- cross-joins (A→B and B→A) cannot deadlock inside delete→_repair_lobby.
+  perform 1
+  from public.lobbies l
+  where l.id = v_dest_id
+     or l.id in (
+       select p.lobby_id
+       from public.lobby_players p
+       where p.user_id = p_user_id
+     )
+  order by l.id
+  for update;
+
   select * into v_lobby
   from public.lobbies
-  where code = v_code
-  for update;
+  where id = v_dest_id;
 
   if not found then
     raise exception 'Lobby not found.' using errcode = 'P0002';
@@ -458,21 +496,23 @@ begin
 
   if found then
     perform public._leave_user_lobbies(p_user_id, v_lobby.id);
+
+    if exists (
+      select 1
+      from public.lobby_players other
+      where other.lobby_id = v_lobby.id
+        and other.id <> v_existing.id
+        and lower(other.display_name) = lower(v_name)
+    ) then
+      raise exception 'That display name is already in this lobby.' using errcode = 'P0001';
+    end if;
+
+    -- Always refresh client_id so _lobby_payload can resolve your_player_id.
     update public.lobby_players
     set display_name = v_name,
         client_id = v_client_id
-    where id = v_existing.id
-      and (
-        lower(display_name) is distinct from lower(v_name)
-        or client_id is distinct from v_client_id
-      )
-      and not exists (
-        select 1
-        from public.lobby_players other
-        where other.lobby_id = v_lobby.id
-          and other.id <> v_existing.id
-          and lower(other.display_name) = lower(v_name)
-      );
+    where id = v_existing.id;
+
     return public._lobby_payload(v_lobby, v_client_id);
   end if;
 
