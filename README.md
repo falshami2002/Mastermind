@@ -29,8 +29,8 @@ cp .env.example .env.local
 5. Install and run:
 
 ```bash
-npm install
-npm run dev
+bun install
+bun run dev
 ```
 
 Open `/dashboard` to create or join a lobby. The browser keeps a local player session (`clientId` + display name + current lobby) so refresh restores membership. Without env vars, API routes return `503` with a clear configuration message.
