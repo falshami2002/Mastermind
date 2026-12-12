@@ -103,6 +103,10 @@ function DashboardContent() {
   const restoreGenerationRef = useRef(0);
 
   const restoreSession = useCallback(async () => {
+    if (authLoading) {
+      return;
+    }
+
     const generation = ++restoreGenerationRef.current;
     const current = loadPlayerSession();
     if (generation !== restoreGenerationRef.current) {
@@ -113,7 +117,16 @@ function DashboardContent() {
     setDisplayName(current.displayName);
     setFormError(null);
 
-    if (!current.lobby) {
+    // Seats belong to Auth users — never restore a lobby UI while signed out
+    // or after an account switch / pre-auth local seat.
+    if (!(user && current.lobby && current.userId === user.id)) {
+      if (current.lobby) {
+        const cleared = clearLobbyMembership();
+        if (generation !== restoreGenerationRef.current) {
+          return;
+        }
+        setSession(cleared);
+      }
       setActiveLobby(null);
       setRestoring(false);
       return;
@@ -134,6 +147,7 @@ function DashboardContent() {
       if (membership) {
         const next = updatePlayerSession({
           displayName: current.displayName,
+          userId: user.id,
           lobby: membership,
         });
         setSession(next);
@@ -173,7 +187,7 @@ function DashboardContent() {
         setRestoring(false);
       }
     }
-  }, []);
+  }, [authLoading, user]);
 
   useEffect(() => {
     void restoreSession();
@@ -265,10 +279,10 @@ function DashboardContent() {
   // Saved membership without a live lobby (failed restore) — block create/join
   // until the player retries or leaves so the old seat is not orphaned.
   const pendingMembership = Boolean(
-    session?.lobby && !activeLobby && !restoring
+    signedIn && session?.lobby && !activeLobby && !restoring
   );
-  const hasMembership = Boolean(activeLobby || session?.lobby);
-  const showSignInGate = !(authLoading || signedIn || activeLobby);
+  const hasMembership = Boolean(signedIn && (activeLobby || session?.lobby));
+  const showSignInGate = !(authLoading || signedIn);
 
   async function onCreate(event: FormEvent) {
     event.preventDefault();
@@ -285,7 +299,13 @@ function DashboardContent() {
           "Created lobby but could not identify your player row."
         );
       }
-      setSession(updatePlayerSession({ displayName, lobby: membership }));
+      setSession(
+        updatePlayerSession({
+          displayName,
+          userId: user?.id ?? null,
+          lobby: membership,
+        })
+      );
       setActiveLobby(next);
       setJoinCode(next.code);
     } catch (err) {
@@ -310,7 +330,13 @@ function DashboardContent() {
       if (!membership) {
         throw new Error("Joined lobby but could not identify your player row.");
       }
-      setSession(updatePlayerSession({ displayName, lobby: membership }));
+      setSession(
+        updatePlayerSession({
+          displayName,
+          userId: user?.id ?? null,
+          lobby: membership,
+        })
+      );
       setActiveLobby(next);
       setJoinCode(next.code);
     } catch (err) {

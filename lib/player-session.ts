@@ -8,6 +8,8 @@ export type LobbyMembership = {
 export type PlayerSession = {
   clientId: string;
   displayName: string;
+  /** Auth user that claimed the current lobby seat, if any. */
+  userId: string | null;
   lobby: LobbyMembership | null;
 };
 
@@ -46,6 +48,11 @@ export function parsePlayerSession(raw: unknown): PlayerSession | null {
     return null;
   }
 
+  let userId: string | null = null;
+  if (typeof value.userId === "string" && isUuid(value.userId)) {
+    ({ userId } = value);
+  }
+
   let lobby: LobbyMembership | null = null;
   if (value.lobby && typeof value.lobby === "object") {
     const membership = value.lobby as Partial<LobbyMembership>;
@@ -70,16 +77,18 @@ export function parsePlayerSession(raw: unknown): PlayerSession | null {
   return {
     clientId: value.clientId,
     displayName: normalizeSessionDisplayName(value.displayName),
+    userId,
     lobby,
   };
 }
 
 export function defaultPlayerSession(
-  partial?: Partial<Pick<PlayerSession, "displayName" | "lobby">>
+  partial?: Partial<Pick<PlayerSession, "displayName" | "lobby" | "userId">>
 ): PlayerSession {
   return {
     clientId: createClientId(),
     displayName: normalizeSessionDisplayName(partial?.displayName ?? ""),
+    userId: partial?.userId ?? null,
     lobby: partial?.lobby ?? null,
   };
 }
@@ -117,13 +126,14 @@ export function savePlayerSession(session: PlayerSession): void {
   const next: PlayerSession = {
     clientId: session.clientId,
     displayName: normalizeSessionDisplayName(session.displayName),
+    userId: session.userId,
     lobby: session.lobby,
   };
   window.localStorage.setItem(PLAYER_SESSION_KEY, JSON.stringify(next));
 }
 
 export function updatePlayerSession(
-  patch: Partial<Pick<PlayerSession, "displayName" | "lobby">>
+  patch: Partial<Pick<PlayerSession, "displayName" | "lobby" | "userId">>
 ): PlayerSession {
   const current = loadPlayerSession();
   const next: PlayerSession = {
@@ -132,6 +142,7 @@ export function updatePlayerSession(
       patch.displayName === undefined
         ? current.displayName
         : normalizeSessionDisplayName(patch.displayName),
+    userId: patch.userId === undefined ? current.userId : patch.userId,
     lobby: patch.lobby === undefined ? current.lobby : patch.lobby,
   };
   savePlayerSession(next);
@@ -139,7 +150,7 @@ export function updatePlayerSession(
 }
 
 export function clearLobbyMembership(): PlayerSession {
-  return updatePlayerSession({ lobby: null });
+  return updatePlayerSession({ lobby: null, userId: null });
 }
 
 /** Resolve membership only by stable player id — never by display name. */

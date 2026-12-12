@@ -65,6 +65,103 @@ alter table public.lobby_players
 create index if not exists lobby_players_lobby_id_idx
   on public.lobby_players (lobby_id);
 
+-- Repair lobby after seats disappear outside leave_lobby (migrate wipe, auth.users cascade).
+create or replace function public._repair_lobby(p_lobby_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_lobby public.lobbies%rowtype;
+  v_count integer;
+  v_host public.lobby_players%rowtype;
+begin
+  if p_lobby_id is null then
+    return;
+  end if;
+
+  select * into v_lobby
+  from public.lobbies
+  where id = p_lobby_id
+  for update;
+
+  if not found or v_lobby.status = 'closed' then
+    return;
+  end if;
+
+  select count(*) into v_count
+  from public.lobby_players
+  where lobby_id = p_lobby_id;
+
+  if v_count = 0 then
+    update public.lobbies
+    set status = 'closed'
+    where id = p_lobby_id;
+    return;
+  end if;
+
+  select * into v_host
+  from public.lobby_players
+  where lobby_id = p_lobby_id
+    and is_host = true
+  order by joined_at asc
+  limit 1;
+
+  if not found then
+    select * into v_host
+    from public.lobby_players
+    where lobby_id = p_lobby_id
+    order by joined_at asc
+    limit 1;
+  end if;
+
+  update public.lobby_players
+  set is_host = (id = v_host.id)
+  where lobby_id = p_lobby_id;
+
+  update public.lobbies
+  set host_name = v_host.display_name,
+      status = case
+        when status = 'full' and v_count < max_players then 'open'
+        else status
+      end
+  where id = p_lobby_id;
+end;
+$$;
+
+create or replace function public._lobby_players_after_delete()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  perform public._repair_lobby(old.lobby_id);
+  return old;
+end;
+$$;
+
+drop trigger if exists lobby_players_after_delete on public.lobby_players;
+create trigger lobby_players_after_delete
+  after delete on public.lobby_players
+  for each row
+  execute function public._lobby_players_after_delete();
+
+-- Close emptied lobbies / promote hosts after the migrate wipe above.
+do $$
+declare
+  r record;
+begin
+  for r in
+    select l.id
+    from public.lobbies l
+    where l.status is distinct from 'closed'
+  loop
+    perform public._repair_lobby(r.id);
+  end loop;
+end $$;
+
 -- DELETE payloads need full rows so Realtime filters on lobby_id still match.
 alter table public.lobbies replica identity full;
 alter table public.lobby_players replica identity full;
@@ -249,6 +346,7 @@ declare
   v_lobby public.lobbies%rowtype;
   v_count integer;
   v_existing public.lobby_players%rowtype;
+  v_make_host boolean;
 begin
   if v_user_id is null then
     raise exception 'Sign in required.' using errcode = '42501';
@@ -322,8 +420,23 @@ begin
     raise exception 'That display name is already in this lobby.' using errcode = 'P0001';
   end if;
 
+  -- First seat (or hostless room after cascade) becomes host.
+  v_make_host := v_count = 0 or not exists (
+    select 1
+    from public.lobby_players
+    where lobby_id = v_lobby.id
+      and is_host
+  );
+
   insert into public.lobby_players (lobby_id, display_name, is_host, client_id, user_id)
-  values (v_lobby.id, v_name, false, v_client_id, v_user_id);
+  values (v_lobby.id, v_name, v_make_host, v_client_id, v_user_id);
+
+  if v_make_host then
+    update public.lobbies
+    set host_name = v_name
+    where id = v_lobby.id
+    returning * into v_lobby;
+  end if;
 
   select count(*) into v_count
   from public.lobby_players
@@ -338,7 +451,7 @@ begin
 end;
 $$;
 
--- Leave lobby: remove the signed-in user's seat, promote host if needed.
+-- Leave lobby: remove the signed-in user's seat; trigger + repair handle host/status.
 create or replace function public.leave_lobby(
   p_lobby_id uuid,
   p_client_id uuid default null
@@ -352,9 +465,6 @@ declare
   v_user_id uuid := auth.uid();
   v_lobby public.lobbies%rowtype;
   v_player public.lobby_players%rowtype;
-  v_next public.lobby_players%rowtype;
-  v_count integer;
-  v_was_host boolean;
 begin
   if v_user_id is null then
     raise exception 'Sign in required.' using errcode = '42501';
@@ -384,55 +494,19 @@ begin
     );
   end if;
 
-  v_was_host := v_player.is_host;
-
   delete from public.lobby_players
   where id = v_player.id;
+  -- AFTER DELETE trigger calls _repair_lobby (close empty / promote host / reopen full).
 
-  select count(*) into v_count
-  from public.lobby_players
-  where lobby_id = p_lobby_id;
+  select * into v_lobby
+  from public.lobbies
+  where id = p_lobby_id;
 
-  if v_count = 0 then
-    update public.lobbies
-    set status = 'closed'
-    where id = p_lobby_id
-    returning * into v_lobby;
-
+  if not found or v_lobby.status = 'closed' then
     return jsonb_build_object(
       'left', true,
       'lobby', null
     );
-  end if;
-
-  if v_was_host then
-    select * into v_next
-    from public.lobby_players
-    where lobby_id = p_lobby_id
-    order by joined_at asc
-    limit 1;
-
-    update public.lobby_players
-    set is_host = false
-    where lobby_id = p_lobby_id;
-
-    update public.lobby_players
-    set is_host = true
-    where id = v_next.id;
-
-    update public.lobbies
-    set host_name = v_next.display_name
-    where id = p_lobby_id
-    returning * into v_lobby;
-  else
-    select * into v_lobby from public.lobbies where id = p_lobby_id;
-  end if;
-
-  if v_lobby.status = 'full' and v_count < v_lobby.max_players then
-    update public.lobbies
-    set status = 'open'
-    where id = p_lobby_id
-    returning * into v_lobby;
   end if;
 
   return jsonb_build_object(

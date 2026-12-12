@@ -36,6 +36,7 @@ describe("player-session", () => {
     expect(parsed).toEqual({
       clientId,
       displayName: "Alex",
+      userId: null,
       lobby: {
         id: lobbyId,
         code: "ABC123",
@@ -43,6 +44,18 @@ describe("player-session", () => {
         isHost: false,
       },
     });
+  });
+
+  it("keeps auth userId when present", () => {
+    const clientId = createClientId();
+    const userId = createClientId();
+    const parsed = parsePlayerSession({
+      clientId,
+      displayName: "Alex",
+      userId,
+      lobby: null,
+    });
+    expect(parsed?.userId).toBe(userId);
   });
 
   it("rejects invalid session payloads", () => {
