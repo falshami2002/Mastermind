@@ -1,13 +1,15 @@
 name: CI
 
 on:
+  # PRs only via pull_request (avoids a second run on every branch push).
+  # Push to main still runs after merge.
   push:
-    branches: [main, "cursor/**"]
+    branches: [main]
   pull_request:
     branches: [main]
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
