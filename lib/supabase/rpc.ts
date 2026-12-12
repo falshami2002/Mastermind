@@ -10,7 +10,10 @@ type RpcErrorPayload = {
   http_status?: number;
 };
 
-export function mapRpcError(error: RpcLikeError): { status: number; message: string } {
+export function mapRpcError(error: RpcLikeError): {
+  status: number;
+  message: string;
+} {
   const message = error.message || "Request failed.";
   const lowered = message.toLowerCase();
 
@@ -26,7 +29,11 @@ export function mapRpcError(error: RpcLikeError): { status: number; message: str
   ) {
     return { status: 409, message };
   }
-  if (lowered.includes("must be") || lowered.includes("required") || error.code === "22023") {
+  if (
+    lowered.includes("must be") ||
+    lowered.includes("required") ||
+    error.code === "22023"
+  ) {
     return { status: 400, message };
   }
 
@@ -35,8 +42,10 @@ export function mapRpcError(error: RpcLikeError): { status: number; message: str
 
 /** Handles jsonb `{ error, http_status }` results returned instead of RAISE. */
 export function mapRpcResultPayload(
-  data: unknown,
-): { ok: true; lobby: unknown } | { ok: false; status: number; message: string } {
+  data: unknown
+):
+  | { ok: true; lobby: unknown }
+  | { ok: false; status: number; message: string } {
   if (!data || typeof data !== "object") {
     return { ok: false, status: 500, message: "Empty RPC response." };
   }

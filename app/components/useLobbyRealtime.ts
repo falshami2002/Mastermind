@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import type { LobbyPlayer, LobbyWithPlayers } from "@/lib/supabase/types";
@@ -16,9 +16,15 @@ type Options = {
  * Subscribes to lobby_players changes for a lobby via Supabase Realtime.
  * Replaces the former API Gateway WebSocket hook.
  */
-export function useLobbyRealtime({ lobbyId, enabled = true, initialLobby = null }: Options) {
+export function useLobbyRealtime({
+  lobbyId,
+  enabled = true,
+  initialLobby = null,
+}: Options) {
   const [lobby, setLobby] = useState<LobbyWithPlayers | null>(initialLobby);
-  const [players, setPlayers] = useState<LobbyPlayer[]>(initialLobby?.players ?? []);
+  const [players, setPlayers] = useState<LobbyPlayer[]>(
+    initialLobby?.players ?? []
+  );
   const [isConnected, setIsConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const refreshRef = useRef<() => Promise<void>>(async () => {});
@@ -29,7 +35,7 @@ export function useLobbyRealtime({ lobbyId, enabled = true, initialLobby = null 
   }, [initialLobby]);
 
   useEffect(() => {
-    if (!enabled || !lobbyId) {
+    if (!(enabled && lobbyId)) {
       refreshRef.current = async () => {};
       setIsConnected(false);
       return;
@@ -48,7 +54,9 @@ export function useLobbyRealtime({ lobbyId, enabled = true, initialLobby = null 
     let generation = 0;
 
     const refreshForLobby = async () => {
-      if (cancelled) return;
+      if (cancelled) {
+        return;
+      }
       const myGeneration = ++generation;
 
       try {
@@ -59,9 +67,13 @@ export function useLobbyRealtime({ lobbyId, enabled = true, initialLobby = null 
           .eq("id", subscribedLobbyId)
           .maybeSingle();
 
-        if (cancelled || myGeneration !== generation) return;
+        if (cancelled || myGeneration !== generation) {
+          return;
+        }
 
-        if (lobbyError) throw lobbyError;
+        if (lobbyError) {
+          throw lobbyError;
+        }
         if (!lobbyRow) {
           setError("Lobby not found.");
           return;
@@ -73,9 +85,13 @@ export function useLobbyRealtime({ lobbyId, enabled = true, initialLobby = null 
           .eq("lobby_id", subscribedLobbyId)
           .order("joined_at", { ascending: true });
 
-        if (cancelled || myGeneration !== generation) return;
+        if (cancelled || myGeneration !== generation) {
+          return;
+        }
 
-        if (playersError) throw playersError;
+        if (playersError) {
+          throw playersError;
+        }
 
         const next: LobbyWithPlayers = {
           ...lobbyRow,
@@ -85,8 +101,12 @@ export function useLobbyRealtime({ lobbyId, enabled = true, initialLobby = null 
         setPlayers(next.players);
         setError(null);
       } catch (err) {
-        if (cancelled || myGeneration !== generation) return;
-        setError(err instanceof Error ? err.message : "Failed to refresh lobby.");
+        if (cancelled || myGeneration !== generation) {
+          return;
+        }
+        setError(
+          err instanceof Error ? err.message : "Failed to refresh lobby."
+        );
       }
     };
 
@@ -107,8 +127,10 @@ export function useLobbyRealtime({ lobbyId, enabled = true, initialLobby = null 
             filter: `lobby_id=eq.${subscribedLobbyId}`,
           },
           () => {
-            if (!cancelled) void refreshForLobby();
-          },
+            if (!cancelled) {
+              void refreshForLobby();
+            }
+          }
         )
         .on(
           "postgres_changes",
@@ -119,18 +141,24 @@ export function useLobbyRealtime({ lobbyId, enabled = true, initialLobby = null 
             filter: `id=eq.${subscribedLobbyId}`,
           },
           () => {
-            if (!cancelled) void refreshForLobby();
-          },
+            if (!cancelled) {
+              void refreshForLobby();
+            }
+          }
         )
         .subscribe((status) => {
-          if (cancelled) return;
+          if (cancelled) {
+            return;
+          }
           setIsConnected(status === "SUBSCRIBED");
           if (status === "CHANNEL_ERROR") {
             setError("Realtime subscription failed.");
           }
         });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to connect to Realtime.");
+      setError(
+        err instanceof Error ? err.message : "Failed to connect to Realtime."
+      );
       setIsConnected(false);
     }
 

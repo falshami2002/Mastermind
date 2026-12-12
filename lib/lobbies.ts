@@ -1,18 +1,22 @@
-import type { Lobby, LobbyPlayer, LobbyWithPlayers } from "@/lib/supabase/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "@/lib/supabase/types";
+import type {
+  Database,
+  Lobby,
+  LobbyPlayer,
+  LobbyWithPlayers,
+} from "@/lib/supabase/types";
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 export function normalizeDisplayName(name: string): string {
-  return name.trim().replace(/\s+/g, " ").slice(0, 24);
+  return name.trim().replace(/\s+/gu, " ").slice(0, 24);
 }
 
 export function normalizeLobbyCode(code: string): string {
   return code
     .trim()
     .toUpperCase()
-    .replace(/[^A-Z0-9]/g, "")
+    .replace(/[^A-Z0-9]/gu, "")
     .slice(0, 8);
 }
 
@@ -26,7 +30,7 @@ export function generateLobbyCode(length = 6): string {
 
 export async function fetchLobbyWithPlayers(
   supabase: SupabaseClient<Database>,
-  lobbyId: string,
+  lobbyId: string
 ): Promise<LobbyWithPlayers | null> {
   const { data: lobby, error: lobbyError } = await supabase
     .from("lobbies")
@@ -34,8 +38,12 @@ export async function fetchLobbyWithPlayers(
     .eq("id", lobbyId)
     .maybeSingle();
 
-  if (lobbyError) throw lobbyError;
-  if (!lobby) return null;
+  if (lobbyError) {
+    throw lobbyError;
+  }
+  if (!lobby) {
+    return null;
+  }
 
   const { data: players, error: playersError } = await supabase
     .from("lobby_players")
@@ -43,7 +51,9 @@ export async function fetchLobbyWithPlayers(
     .eq("lobby_id", lobbyId)
     .order("joined_at", { ascending: true });
 
-  if (playersError) throw playersError;
+  if (playersError) {
+    throw playersError;
+  }
 
   return {
     ...(lobby as Lobby),
@@ -53,10 +63,16 @@ export async function fetchLobbyWithPlayers(
 
 export async function fetchLobbyByCode(
   supabase: SupabaseClient<Database>,
-  code: string,
+  code: string
 ): Promise<Lobby | null> {
-  const { data, error } = await supabase.from("lobbies").select("*").eq("code", code).maybeSingle();
+  const { data, error } = await supabase
+    .from("lobbies")
+    .select("*")
+    .eq("code", code)
+    .maybeSingle();
 
-  if (error) throw error;
+  if (error) {
+    throw error;
+  }
   return (data as Lobby | null) ?? null;
 }

@@ -1,0 +1,37 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "extends": [
+    "ultracite/biome/core",
+    "ultracite/biome/react",
+    "ultracite/biome/next"
+  ],
+  "files": {
+    "includes": ["!public", "!.next", "!node_modules", "!coverage"]
+  },
+  "linter": {
+    "rules": {
+      "style": {
+        "useConsistentTypeDefinitions": "off",
+        "useFilenamingConvention": "off",
+        "noNonNullAssertion": "off",
+        "noIncrementDecrement": "off",
+        "useBlockStatements": "error",
+        "useUnicodeRegex": "error"
+      },
+      "performance": {
+        "noJsxPropsBind": "off",
+        "noImgElement": "off"
+      },
+      "correctness": {
+        "useImageSize": "off"
+      },
+      "suspicious": {
+        "noEmptyBlockStatements": "off",
+        "noExplicitAny": "warn"
+      },
+      "complexity": {
+        "noExcessiveCognitiveComplexity": "off"
+      }
+    }
+  }
+}

@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
 import { normalizeDisplayName } from "@/lib/lobbies";
-import { isSupabaseConfigured, supabaseConfigErrorMessage } from "@/lib/supabase/env";
+import {
+  isSupabaseConfigured,
+  supabaseConfigErrorMessage,
+} from "@/lib/supabase/env";
+import { mapRpcError } from "@/lib/supabase/rpc";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type { LobbyWithPlayers } from "@/lib/supabase/types";
-import { mapRpcError } from "@/lib/supabase/rpc";
 
 export const runtime = "nodejs";
 
@@ -14,7 +17,10 @@ type CreateLobbyBody = {
 
 export async function POST(request: Request) {
   if (!isSupabaseConfigured()) {
-    return NextResponse.json({ error: supabaseConfigErrorMessage() }, { status: 503 });
+    return NextResponse.json(
+      { error: supabaseConfigErrorMessage() },
+      { status: 503 }
+    );
   }
 
   let body: CreateLobbyBody;
@@ -28,7 +34,7 @@ export async function POST(request: Request) {
   if (displayName.length < 2) {
     return NextResponse.json(
       { error: "displayName must be at least 2 characters." },
-      { status: 400 },
+      { status: 400 }
     );
   }
 
@@ -36,7 +42,7 @@ export async function POST(request: Request) {
   if (!Number.isInteger(maxPlayers) || maxPlayers < 2 || maxPlayers > 8) {
     return NextResponse.json(
       { error: "maxPlayers must be an integer between 2 and 8." },
-      { status: 400 },
+      { status: 400 }
     );
   }
 
@@ -49,12 +55,19 @@ export async function POST(request: Request) {
 
     if (error) {
       const mapped = mapRpcError(error);
-      return NextResponse.json({ error: mapped.message }, { status: mapped.status });
+      return NextResponse.json(
+        { error: mapped.message },
+        { status: mapped.status }
+      );
     }
 
-    return NextResponse.json({ lobby: data as LobbyWithPlayers }, { status: 201 });
+    return NextResponse.json(
+      { lobby: data as LobbyWithPlayers },
+      { status: 201 }
+    );
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Failed to create lobby.";
+    const message =
+      error instanceof Error ? error.message : "Failed to create lobby.";
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
