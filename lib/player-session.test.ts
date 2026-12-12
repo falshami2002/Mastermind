@@ -52,8 +52,33 @@ describe("player-session", () => {
     ).toBeNull();
   });
 
-  it("finds membership by client id first", () => {
-    const clientId = createClientId();
+  it("finds membership by player id only", () => {
+    const playerId = createClientId();
+    const membership = membershipFromLobby(
+      {
+        id: createClientId(),
+        code: "ABCD12",
+        your_player_id: playerId,
+        players: [
+          {
+            id: playerId,
+            is_host: true,
+          },
+          {
+            id: createClientId(),
+            is_host: false,
+          },
+        ],
+      },
+      null
+    );
+
+    expect(membership?.isHost).toBe(true);
+    expect(membership?.playerId).toBe(playerId);
+    expect(membership?.code).toBe("ABCD12");
+  });
+
+  it("does not match by display name", () => {
     const membership = membershipFromLobby(
       {
         id: createClientId(),
@@ -61,17 +86,12 @@ describe("player-session", () => {
         players: [
           {
             id: createClientId(),
-            client_id: clientId,
-            display_name: "Alex",
             is_host: true,
           },
         ],
       },
-      clientId,
-      "Someone Else"
+      null
     );
-
-    expect(membership?.isHost).toBe(true);
-    expect(membership?.code).toBe("ABCD12");
+    expect(membership).toBeNull();
   });
 });

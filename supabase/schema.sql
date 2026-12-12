@@ -34,9 +34,19 @@ alter table public.lobby_players
 create unique index if not exists lobby_players_lobby_id_lower_name_idx
   on public.lobby_players (lobby_id, lower(display_name));
 
-create unique index if not exists lobby_players_lobby_id_client_id_idx
-  on public.lobby_players (lobby_id, client_id)
-  where client_id is not null;
+drop index if exists public.lobby_players_lobby_id_client_id_idx;
+create unique index lobby_players_lobby_id_client_id_idx
+  on public.lobby_players (lobby_id, client_id);
+
+-- Pre-session rows cannot leave; remove them, then require client_id going forward.
+delete from public.lobby_players where client_id is null;
+alter table public.lobby_players
+  alter column client_id set default gen_random_uuid();
+update public.lobby_players
+set client_id = gen_random_uuid()
+where client_id is null;
+alter table public.lobby_players
+  alter column client_id set not null;
 
 create index if not exists lobby_players_lobby_id_idx
   on public.lobby_players (lobby_id);
@@ -60,8 +70,8 @@ begin
   end;
 end $$;
 
--- Side-project friendly: open read/write via anon key.
--- Tighten with auth.uid() policies once login is wired to Supabase Auth.
+-- Anon/authenticated may SELECT lobbies and public player columns only.
+-- Mutations go through security-definer RPCs; tighten further with auth later.
 alter table public.lobbies enable row level security;
 alter table public.lobby_players enable row level security;
 
@@ -91,8 +101,13 @@ create policy "lobby_players_delete" on public.lobby_players
 
 -- New Supabase projects do not auto-grant public tables to the Data API roles.
 grant usage on schema public to anon, authenticated, service_role;
-grant select, insert, update, delete on table public.lobbies to anon, authenticated, service_role;
-grant select, insert, update, delete on table public.lobby_players to anon, authenticated, service_role;
+grant select, insert, update, delete on table public.lobbies to service_role;
+grant select, insert, update, delete on table public.lobby_players to service_role;
+-- Browser/anon may read lobby state but never client_id; mutations go through RPCs.
+revoke all on table public.lobbies from anon, authenticated;
+revoke all on table public.lobby_players from anon, authenticated;
+grant select on table public.lobbies to anon, authenticated;
+grant select (id, lobby_id, display_name, is_host, joined_at) on table public.lobby_players to anon, authenticated;
 
 create or replace function public._lobby_code(length integer default 6)
 returns text
@@ -110,7 +125,10 @@ begin
 end;
 $$;
 
-create or replace function public._lobby_payload(p_lobby public.lobbies)
+create or replace function public._lobby_payload(
+  p_lobby public.lobbies,
+  p_viewer_client_id uuid default null
+)
 returns jsonb
 language sql
 stable
@@ -122,8 +140,29 @@ as $$
     'status', p_lobby.status,
     'max_players', p_lobby.max_players,
     'created_at', p_lobby.created_at,
+    'your_player_id', (
+      select p.id
+      from public.lobby_players p
+      where p.lobby_id = p_lobby.id
+        and p_viewer_client_id is not null
+        and p.client_id = p_viewer_client_id
+      limit 1
+    ),
     'players', (
-      select coalesce(jsonb_agg(to_jsonb(p) order by p.joined_at), '[]'::jsonb)
+      select coalesce(
+        jsonb_agg(
+          jsonb_build_object(
+            'id', p.id,
+            'lobby_id', p.lobby_id,
+            'display_name', p.display_name,
+            'is_host', p.is_host,
+            'joined_at', p.joined_at,
+            'client_id', null
+          )
+          order by p.joined_at
+        ),
+        '[]'::jsonb
+      )
       from public.lobby_players p
       where p.lobby_id = p_lobby.id
     )
@@ -179,7 +218,7 @@ begin
   insert into public.lobby_players (lobby_id, display_name, is_host, client_id)
   values (v_lobby.id, v_name, true, v_client_id);
 
-  return public._lobby_payload(v_lobby);
+  return public._lobby_payload(v_lobby, v_client_id);
 end;
 $$;
 
@@ -240,7 +279,7 @@ begin
           and other.id <> v_existing.id
           and lower(other.display_name) = lower(v_name)
       );
-    return public._lobby_payload(v_lobby);
+    return public._lobby_payload(v_lobby, v_client_id);
   end if;
 
   if v_lobby.status is distinct from 'open' then
@@ -281,7 +320,7 @@ begin
     v_lobby.status := 'full';
   end if;
 
-  return public._lobby_payload(v_lobby);
+  return public._lobby_payload(v_lobby, v_client_id);
 end;
 $$;
 
@@ -380,7 +419,7 @@ begin
 
   return jsonb_build_object(
     'left', true,
-    'lobby', public._lobby_payload(v_lobby)
+    'lobby', public._lobby_payload(v_lobby, null)
   );
 end;
 $$;

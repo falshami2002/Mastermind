@@ -21,6 +21,8 @@ import type { LobbyWithPlayers } from "@/lib/supabase/types";
 
 type Mode = "create" | "join";
 
+const LOBBY_GONE_RE = /not found|404/iu;
+
 export default function DashboardPage() {
   return (
     <Suspense fallback={<DashboardFallback />}>
@@ -88,11 +90,7 @@ function DashboardContent() {
           return;
         }
 
-        const membership = membershipFromLobby(
-          lobby,
-          current.clientId,
-          current.displayName
-        );
+        const membership = membershipFromLobby(lobby, current.lobby.playerId);
         if (membership) {
           const next = updatePlayerSession({
             displayName: current.displayName,
@@ -102,17 +100,23 @@ function DashboardContent() {
           setActiveLobby(lobby);
           setJoinCode(lobby.code);
         } else {
+          // Lobby exists but we are no longer a member.
           const cleared = clearLobbyMembership();
           setSession(cleared);
           setActiveLobby(null);
         }
-      } catch {
+      } catch (err) {
         if (cancelled) {
           return;
         }
-        const cleared = clearLobbyMembership();
-        setSession(cleared);
-        setActiveLobby(null);
+        const message = err instanceof Error ? err.message : "";
+        // Only drop the saved membership when the lobby is gone — keep it on
+        // transient network/API failures so refresh can retry.
+        if (LOBBY_GONE_RE.test(message)) {
+          const cleared = clearLobbyMembership();
+          setSession(cleared);
+          setActiveLobby(null);
+        }
       } finally {
         if (!cancelled) {
           setRestoring(false);
@@ -126,33 +130,30 @@ function DashboardContent() {
     };
   }, []);
 
-  const {
-    lobby,
-    players,
-    isConnected,
-    error: realtimeError,
-  } = useLobbyRealtime({
+  const realtime = useLobbyRealtime({
     lobbyId: activeLobby?.id ?? null,
     enabled: Boolean(activeLobby?.id),
     initialLobby: activeLobby,
   });
+  const { lobby, players, error: realtimeError } = realtime;
+  const realtimeLive = realtime.isConnected;
 
-  const shownLobby = lobby ?? activeLobby;
+  // Only show roster while we still claim an active membership — avoids
+  // rebinding to a stale Realtime snapshot after leave.
+  const shownLobby = activeLobby ? (lobby ?? activeLobby) : null;
   const roster = players.length ? players : (shownLobby?.players ?? []);
 
   const you = useMemo(() => {
-    if (!(session && shownLobby)) {
+    if (!(session?.lobby && shownLobby)) {
       return null;
     }
     return (
-      roster.find((player) => player.client_id === session.clientId) ??
-      roster.find((player) => player.id === session.lobby?.playerId) ??
-      null
+      roster.find((player) => player.id === session.lobby?.playerId) ?? null
     );
   }, [roster, session, shownLobby]);
 
   useEffect(() => {
-    if (!(session && shownLobby)) {
+    if (!(session?.lobby && shownLobby && activeLobby)) {
       return;
     }
     if (shownLobby.status === "closed") {
@@ -162,29 +163,22 @@ function DashboardContent() {
       return;
     }
 
-    const membership = membershipFromLobby(
-      shownLobby,
-      session.clientId,
-      displayName || session.displayName
-    );
+    const membership = membershipFromLobby(shownLobby, session.lobby.playerId);
     if (!membership) {
-      if (session.lobby) {
-        const cleared = clearLobbyMembership();
-        setSession(cleared);
-        setActiveLobby(null);
-      }
+      const cleared = clearLobbyMembership();
+      setSession(cleared);
+      setActiveLobby(null);
       return;
     }
 
     if (
-      !session.lobby ||
       session.lobby.playerId !== membership.playerId ||
       session.lobby.isHost !== membership.isHost ||
       session.lobby.code !== membership.code
     ) {
       setSession(updatePlayerSession({ lobby: membership }));
     }
-  }, [displayName, session, shownLobby]);
+  }, [activeLobby, session, shownLobby]);
 
   const playerCountLabel = useMemo(() => {
     if (!shownLobby) {
@@ -209,11 +203,7 @@ function DashboardContent() {
     setFormError(null);
     try {
       const next = await createLobby(displayName, session.clientId);
-      const membership = membershipFromLobby(
-        next,
-        session.clientId,
-        displayName
-      );
+      const membership = membershipFromLobby(next, next.your_player_id);
       if (!membership) {
         throw new Error(
           "Created lobby but could not identify your player row."
@@ -240,11 +230,7 @@ function DashboardContent() {
     setFormError(null);
     try {
       const next = await joinLobby(joinCode, displayName, session.clientId);
-      const membership = membershipFromLobby(
-        next,
-        session.clientId,
-        displayName
-      );
+      const membership = membershipFromLobby(next, next.your_player_id);
       if (!membership) {
         throw new Error("Joined lobby but could not identify your player row.");
       }
@@ -447,13 +433,13 @@ function DashboardContent() {
                 <span
                   className="border px-2 py-1 text-[11px] tracking-[0.16em] uppercase"
                   style={{
-                    color: isConnected ? FIFA_COLORS.success : FIFA_COLORS.sub,
-                    borderColor: isConnected
+                    color: realtimeLive ? FIFA_COLORS.success : FIFA_COLORS.sub,
+                    borderColor: realtimeLive
                       ? "rgba(91,211,154,0.45)"
                       : "rgba(255,255,255,0.15)",
                   }}
                 >
-                  {isConnected ? "Live" : "Idle"}
+                  {realtimeLive ? "Live" : "Idle"}
                 </span>
               ) : null}
             </div>
@@ -474,10 +460,9 @@ function DashboardContent() {
 
                 <ul className="mt-1 flex flex-col gap-2">
                   {roster.map((player) => {
-                    const isYou = session
-                      ? player.client_id === session.clientId ||
-                        player.id === session.lobby?.playerId
-                      : false;
+                    const isYou = Boolean(
+                      session?.lobby && player.id === session.lobby.playerId
+                    );
                     return (
                       <li
                         className="flex items-center justify-between gap-3 border border-white/10 bg-black/25 px-3 py-2"

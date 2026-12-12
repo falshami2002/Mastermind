@@ -15,11 +15,14 @@ export type LobbyPlayer = {
   display_name: string;
   is_host: boolean;
   joined_at: string;
-  client_id: string | null;
+  /** Never exposed to browsers; RPC payloads set this to null. */
+  client_id?: string | null;
 };
 
 export type LobbyWithPlayers = Lobby & {
   players: LobbyPlayer[];
+  /** Present on create/join RPC responses for the calling client. */
+  your_player_id?: string | null;
 };
 
 export type LeaveLobbyResult = {

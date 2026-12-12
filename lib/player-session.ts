@@ -142,27 +142,24 @@ export function clearLobbyMembership(): PlayerSession {
   return updatePlayerSession({ lobby: null });
 }
 
+/** Resolve membership only by stable player id — never by display name. */
 export function membershipFromLobby(
   lobby: {
     id: string;
     code: string;
+    your_player_id?: string | null;
     players: Array<{
       id: string;
-      client_id?: string | null;
-      display_name: string;
       is_host: boolean;
     }>;
   },
-  clientId: string,
-  displayName: string
+  playerId?: string | null
 ): LobbyMembership | null {
-  const normalized = normalizeSessionDisplayName(displayName).toLowerCase();
-  const me =
-    lobby.players.find((player) => player.client_id === clientId) ??
-    lobby.players.find(
-      (player) => player.display_name.toLowerCase() === normalized
-    );
-
+  const targetId = playerId || lobby.your_player_id || null;
+  if (!targetId) {
+    return null;
+  }
+  const me = lobby.players.find((player) => player.id === targetId);
   if (!me) {
     return null;
   }
