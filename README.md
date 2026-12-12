@@ -33,7 +33,7 @@ bun install
 bun run dev
 ```
 
-Open `/dashboard` to create or join a lobby (sign-in required). Seats are bound to Auth users (`lobby_players.user_id`). Mutations are authorized in Next.js API routes using the service role — not via Postgres RPCs. Invite links stay public to browse. Without env vars, API routes return `503`.
+Open `/dashboard` to create or join a lobby (sign-in required). Seats are bound to Auth users (`lobby_players.user_id`). Next.js authorizes the cookie user, then calls service-role RPCs with that `user_id` for atomic create/join/leave. Invite links stay public to browse. Without env vars, API routes return `503`.
 
 Auth: enable the Email provider under Authentication → Providers, then use `/signup` and `/login`.
 

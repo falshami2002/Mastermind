@@ -1,9 +1,6 @@
 import type { User } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
-import {
-  getSupabaseServiceRoleKey,
-  supabaseConfigErrorMessage,
-} from "@/lib/supabase/env";
+import { getSupabaseServiceRoleKey } from "@/lib/supabase/env";
 import { createServerAuthClient } from "@/lib/supabase/server";
 
 type AuthOk = {
@@ -26,7 +23,8 @@ export async function requireAuthUser(): Promise<AuthOk | AuthFail> {
       ok: false,
       response: NextResponse.json(
         {
-          error: `${supabaseConfigErrorMessage()} Also set SUPABASE_SERVICE_ROLE_KEY for lobby mutations.`,
+          error:
+            "SUPABASE_SERVICE_ROLE_KEY is required for lobby mutations. Add it to .env.local from Supabase → Project Settings → API.",
         },
         { status: 503 }
       ),

@@ -1,6 +1,7 @@
 -- Run this in the Supabase SQL editor after creating a project.
--- Tables + Realtime + repair trigger. Lobby create/join/leave authorization
--- lives in the Next.js API (service role), not in these RPCs.
+-- Tables + Realtime + repair trigger.
+-- Authorization: Next.js checks the cookie user, then calls service-role RPCs
+-- with that user id (p_user_id). RPCs provide locks + single-transaction writes.
 -- Safe to re-run: uses IF NOT EXISTS / CREATE OR REPLACE / drop-then-create.
 
 create extension if not exists "pgcrypto";
@@ -278,10 +279,14 @@ $$;
 
 drop function if exists public.create_lobby(text, integer);
 drop function if exists public.create_lobby(text, integer, uuid);
+drop function if exists public.create_lobby(uuid, text, integer, uuid);
 drop function if exists public.join_lobby_by_code(text, text);
 drop function if exists public.join_lobby_by_code(text, text, uuid);
+drop function if exists public.join_lobby_by_code(uuid, text, text, uuid);
 drop function if exists public.leave_lobby(uuid, uuid);
+drop function if exists public.leave_lobby(uuid, uuid, uuid);
 drop function if exists public.my_active_lobby();
+drop function if exists public.my_active_lobby(uuid);
 
 -- Drop every seat for this Auth user except an optional lobby (create/join reuse).
 -- Internal only — execute revoked from API roles below.
@@ -316,26 +321,25 @@ begin
 end;
 $$;
 
--- Current non-closed seat for the signed-in Auth user (refresh / new device).
-create or replace function public.my_active_lobby()
+-- Called by Next.js with the authenticated user id (service role only).
+create or replace function public.my_active_lobby(p_user_id uuid)
 returns jsonb
 language plpgsql
 security definer
 set search_path = public
 as $$
 declare
-  v_user_id uuid := auth.uid();
   v_player public.lobby_players%rowtype;
   v_lobby public.lobbies%rowtype;
 begin
-  if v_user_id is null then
-    raise exception 'Sign in required.' using errcode = '42501';
+  if p_user_id is null then
+    raise exception 'userId is required.' using errcode = '22023';
   end if;
 
   select p.* into v_player
   from public.lobby_players p
   join public.lobbies l on l.id = p.lobby_id
-  where p.user_id = v_user_id
+  where p.user_id = p_user_id
     and l.status is distinct from 'closed'
   order by p.joined_at desc
   limit 1;
@@ -349,8 +353,9 @@ begin
 end;
 $$;
 
--- Atomic create: lobby + host player bound to auth.uid().
+-- Atomic create in one transaction. Next.js authorizes; passes p_user_id.
 create or replace function public.create_lobby(
+  p_user_id uuid,
   p_display_name text,
   p_max_players integer default 4,
   p_client_id uuid default null
@@ -361,25 +366,24 @@ security definer
 set search_path = public
 as $$
 declare
-  v_user_id uuid := auth.uid();
   v_name text := left(btrim(p_display_name), 24);
   v_client_id uuid := coalesce(p_client_id, gen_random_uuid());
   v_lobby public.lobbies%rowtype;
   v_code text;
   v_attempt integer;
 begin
-  if v_user_id is null then
-    raise exception 'Sign in required.' using errcode = '42501';
+  if p_user_id is null then
+    raise exception 'userId is required.' using errcode = '22023';
   end if;
-
-  -- One active seat per Auth user.
-  perform public._leave_user_lobbies(v_user_id);
   if char_length(v_name) < 2 then
     raise exception 'displayName must be at least 2 characters.' using errcode = '22023';
   end if;
   if p_max_players is null or p_max_players < 2 or p_max_players > 8 then
     raise exception 'maxPlayers must be an integer between 2 and 8.' using errcode = '22023';
   end if;
+
+  -- One active seat per Auth user (rolled back if insert fails).
+  perform public._leave_user_lobbies(p_user_id);
 
   for v_attempt in 1..8 loop
     v_code := public._lobby_code(6);
@@ -397,14 +401,15 @@ begin
   end loop;
 
   insert into public.lobby_players (lobby_id, display_name, is_host, client_id, user_id)
-  values (v_lobby.id, v_name, true, v_client_id, v_user_id);
+  values (v_lobby.id, v_name, true, v_client_id, p_user_id);
 
   return public._lobby_payload(v_lobby, v_client_id);
 end;
 $$;
 
--- Atomic join: one seat per auth user; same user rejoin updates name/client_id.
+-- Atomic join with lobby row lock. Next.js authorizes; passes p_user_id.
 create or replace function public.join_lobby_by_code(
+  p_user_id uuid,
   p_code text,
   p_display_name text,
   p_client_id uuid default null
@@ -415,7 +420,6 @@ security definer
 set search_path = public
 as $$
 declare
-  v_user_id uuid := auth.uid();
   v_code text := upper(regexp_replace(btrim(p_code), '[^A-Za-z0-9]', '', 'g'));
   v_name text := left(btrim(p_display_name), 24);
   v_client_id uuid := coalesce(p_client_id, gen_random_uuid());
@@ -424,8 +428,8 @@ declare
   v_existing public.lobby_players%rowtype;
   v_make_host boolean;
 begin
-  if v_user_id is null then
-    raise exception 'Sign in required.' using errcode = '42501';
+  if p_user_id is null then
+    raise exception 'userId is required.' using errcode = '22023';
   end if;
   if char_length(v_code) < 4 then
     raise exception 'Lobby code is required.' using errcode = '22023';
@@ -450,11 +454,10 @@ begin
   select * into v_existing
   from public.lobby_players
   where lobby_id = v_lobby.id
-    and user_id = v_user_id;
+    and user_id = p_user_id;
 
   if found then
-    -- Drop seats in other lobbies; keep this room.
-    perform public._leave_user_lobbies(v_user_id, v_lobby.id);
+    perform public._leave_user_lobbies(p_user_id, v_lobby.id);
     update public.lobby_players
     set display_name = v_name,
         client_id = v_client_id
@@ -477,8 +480,6 @@ begin
     raise exception 'Lobby is % and cannot be joined.', v_lobby.status using errcode = 'P0001';
   end if;
 
-  perform public._leave_user_lobbies(v_user_id);
-
   select count(*) into v_count
   from public.lobby_players
   where lobby_id = v_lobby.id;
@@ -500,7 +501,9 @@ begin
     raise exception 'That display name is already in this lobby.' using errcode = 'P0001';
   end if;
 
-  -- First seat (or hostless room after cascade) becomes host.
+  -- Capacity + name checks pass before dropping other seats (same transaction).
+  perform public._leave_user_lobbies(p_user_id);
+
   v_make_host := v_count = 0 or not exists (
     select 1
     from public.lobby_players
@@ -509,7 +512,7 @@ begin
   );
 
   insert into public.lobby_players (lobby_id, display_name, is_host, client_id, user_id)
-  values (v_lobby.id, v_name, v_make_host, v_client_id, v_user_id);
+  values (v_lobby.id, v_name, v_make_host, v_client_id, p_user_id);
 
   if v_make_host then
     update public.lobbies
@@ -531,8 +534,8 @@ begin
 end;
 $$;
 
--- Leave lobby: remove the signed-in user's seat; trigger + repair handle host/status.
 create or replace function public.leave_lobby(
+  p_user_id uuid,
   p_lobby_id uuid,
   p_client_id uuid default null
 )
@@ -542,12 +545,11 @@ security definer
 set search_path = public
 as $$
 declare
-  v_user_id uuid := auth.uid();
   v_lobby public.lobbies%rowtype;
   v_player public.lobby_players%rowtype;
 begin
-  if v_user_id is null then
-    raise exception 'Sign in required.' using errcode = '42501';
+  if p_user_id is null then
+    raise exception 'userId is required.' using errcode = '22023';
   end if;
   if p_lobby_id is null then
     raise exception 'lobbyId is required.' using errcode = '22023';
@@ -565,7 +567,7 @@ begin
   select * into v_player
   from public.lobby_players
   where lobby_id = p_lobby_id
-    and user_id = v_user_id;
+    and user_id = p_user_id;
 
   if not found then
     return jsonb_build_object(
@@ -576,7 +578,6 @@ begin
 
   delete from public.lobby_players
   where id = v_player.id;
-  -- AFTER DELETE trigger calls _repair_lobby (close empty / promote host / reopen full).
 
   select * into v_lobby
   from public.lobbies
@@ -596,15 +597,15 @@ begin
 end;
 $$;
 
--- Mutation RPCs kept for emergency/sql tooling only — app uses Next.js + service role.
-revoke all on function public.create_lobby(text, integer, uuid) from public, anon, authenticated;
-revoke all on function public.join_lobby_by_code(text, text, uuid) from public, anon, authenticated;
-revoke all on function public.leave_lobby(uuid, uuid) from public, anon, authenticated;
-revoke all on function public.my_active_lobby() from public, anon, authenticated;
-grant execute on function public.create_lobby(text, integer, uuid) to service_role;
-grant execute on function public.join_lobby_by_code(text, text, uuid) to service_role;
-grant execute on function public.leave_lobby(uuid, uuid) to service_role;
-grant execute on function public.my_active_lobby() to service_role;
+-- Service role only — Next.js authorizes the user id before calling.
+revoke all on function public.create_lobby(uuid, text, integer, uuid) from public, anon, authenticated;
+revoke all on function public.join_lobby_by_code(uuid, text, text, uuid) from public, anon, authenticated;
+revoke all on function public.leave_lobby(uuid, uuid, uuid) from public, anon, authenticated;
+revoke all on function public.my_active_lobby(uuid) from public, anon, authenticated;
+grant execute on function public.create_lobby(uuid, text, integer, uuid) to service_role;
+grant execute on function public.join_lobby_by_code(uuid, text, text, uuid) to service_role;
+grant execute on function public.leave_lobby(uuid, uuid, uuid) to service_role;
+grant execute on function public.my_active_lobby(uuid) to service_role;
 
 -- Internal helpers: not callable via the Data API.
 revoke all on function public._leave_user_lobbies(uuid, uuid) from public, anon, authenticated;

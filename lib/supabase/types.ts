@@ -90,6 +90,7 @@ export type Database = {
     Functions: {
       create_lobby: {
         Args: {
+          p_user_id: string;
           p_display_name: string;
           p_max_players?: number;
           p_client_id?: string;
@@ -98,6 +99,7 @@ export type Database = {
       };
       join_lobby_by_code: {
         Args: {
+          p_user_id: string;
           p_code: string;
           p_display_name: string;
           p_client_id?: string;
@@ -106,13 +108,16 @@ export type Database = {
       };
       leave_lobby: {
         Args: {
+          p_user_id: string;
           p_lobby_id: string;
           p_client_id?: string;
         };
         Returns: LeaveLobbyResult;
       };
       my_active_lobby: {
-        Args: Record<string, never>;
+        Args: {
+          p_user_id: string;
+        };
         Returns: LobbyWithPlayers | null;
       };
     };
