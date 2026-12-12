@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "build": "next build",
-    "check": "npm run lint && npm run typecheck && npm run test",
+    "check": "bun run lint && bun run typecheck && bun run test",
     "dev": "next dev --turbopack",
     "fix": "ultracite fix",
     "format": "ultracite fix",
@@ -17,6 +17,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@supabase/ssr": "^0.8.0",
     "@supabase/supabase-js": "^2.120.0",
     "daisyui": "^5.0.50",
     "framer-motion": "^12.23.12",
@@ -36,5 +37,6 @@
     "ultracite": "^8.3.2",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"
-  }
+  },
+  "packageManager": "bun@1.4.5"
 }
