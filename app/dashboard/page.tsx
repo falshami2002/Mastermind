@@ -27,6 +27,7 @@ import {
   membershipFromLobby,
   updatePlayerSession,
 } from "@/lib/player-session";
+import { seedDisplayNameIfEmpty } from "@/lib/player-session-seed";
 import type { LobbyWithPlayers } from "@/lib/supabase/types";
 
 type Mode = "create" | "join";
@@ -124,7 +125,10 @@ function DashboardContent() {
         });
         setSession(next);
         setActiveLobby(lobby);
-        setJoinCode(lobby.code);
+        // Keep an invite deep-link code if present; otherwise show the restored room.
+        setJoinCode((prev) =>
+          normalizeLobbyCode(prev).length >= 4 ? prev : lobby.code
+        );
       } else {
         // Lobby exists but we are no longer a member.
         const cleared = clearLobbyMembership();
@@ -175,13 +179,10 @@ function DashboardContent() {
     if (!authDisplayName) {
       return;
     }
-    setDisplayName((current) => {
-      if (current.trim().length >= 2) {
-        return current;
-      }
-      updatePlayerSession({ displayName: authDisplayName });
-      return authDisplayName;
-    });
+    seedDisplayNameIfEmpty(authDisplayName);
+    setDisplayName((current) =>
+      current.trim().length >= 2 ? current : authDisplayName
+    );
   }, [authDisplayName]);
 
   const realtime = useLobbyRealtime({
@@ -323,6 +324,9 @@ function DashboardContent() {
       const cleared = clearLobbyMembership();
       setSession(cleared);
       setActiveLobby(null);
+      if (codeFromUrl.length >= 4) {
+        setJoinCode(codeFromUrl);
+      }
     } catch (err) {
       setFormError(
         err instanceof Error ? err.message : "Could not leave lobby."

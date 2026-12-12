@@ -3,14 +3,14 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { FormEvent } from "react";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { FifaButton } from "@/app/components/fifa/FifaButton";
 import { FifaField } from "@/app/components/fifa/FifaField";
 import { FifaShell } from "@/app/components/fifa/FifaShell";
 import { Panel } from "@/app/components/fifa/Panel";
 import { displayNameFromUser } from "@/app/components/useAuthUser";
 import { FIFA_COLORS } from "@/app/theme/fifa";
-import { updatePlayerSession } from "@/lib/player-session";
+import { seedDisplayNameIfEmpty } from "@/lib/player-session-seed";
 import { isSafeRelativePath } from "@/lib/safe-path";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import {
@@ -39,12 +39,34 @@ function LogInForm() {
   const searchParams = useSearchParams();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [recoveryMode, setRecoveryMode] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
 
   const nextRaw = searchParams.get("next") ?? "/dashboard";
   const next = isSafeRelativePath(nextRaw) ? nextRaw : "/dashboard";
+
+  useEffect(() => {
+    if (!isSupabaseConfigured()) {
+      return;
+    }
+    const supabase = createBrowserSupabaseClient();
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "PASSWORD_RECOVERY") {
+        setRecoveryMode(true);
+        setInfo("Choose a new password to finish resetting your account.");
+        setError(null);
+      }
+    });
+    return () => {
+      subscription.unsubscribe();
+    };
+  }, []);
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -59,6 +81,29 @@ function LogInForm() {
     setBusy(true);
     try {
       const supabase = createBrowserSupabaseClient();
+
+      if (recoveryMode) {
+        if (newPassword.length < 6) {
+          throw new Error("Password must be at least 6 characters.");
+        }
+        if (newPassword !== confirmPassword) {
+          throw new Error("Passwords do not match.");
+        }
+        const { error: updateError } = await supabase.auth.updateUser({
+          password: newPassword,
+        });
+        if (updateError) {
+          throw updateError;
+        }
+        setRecoveryMode(false);
+        setNewPassword("");
+        setConfirmPassword("");
+        setInfo("Password updated. You are signed in.");
+        router.refresh();
+        router.push(next);
+        return;
+      }
+
       const { data, error: signInError } =
         await supabase.auth.signInWithPassword({
           email: email.trim(),
@@ -68,10 +113,7 @@ function LogInForm() {
         throw signInError;
       }
 
-      const name = displayNameFromUser(data.user);
-      if (name) {
-        updatePlayerSession({ displayName: name });
-      }
+      seedDisplayNameIfEmpty(displayNameFromUser(data.user));
 
       router.refresh();
       router.push(next);
@@ -123,49 +165,80 @@ function LogInForm() {
               <p className="text-[11px] tracking-[0.2em] text-[var(--fifa-gold-1)] uppercase">
                 Account
               </p>
-              <h1 className="fifa-display mt-1 text-4xl text-white">SIGN IN</h1>
+              <h1 className="fifa-display mt-1 text-4xl text-white">
+                {recoveryMode ? "NEW PASSWORD" : "SIGN IN"}
+              </h1>
               <p className="mt-2 text-sm text-[var(--fifa-sub)]">
-                Sign in with your Supabase Auth email and password.
+                {recoveryMode
+                  ? "Set a new password for your Supabase Auth account."
+                  : "Sign in with your Supabase Auth email and password."}
               </p>
             </div>
 
-            <FifaField
-              autoComplete="email"
-              label="Email"
-              name="email"
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="you@club.com"
-              required
-              type="email"
-              value={email}
-            />
-            <FifaField
-              autoComplete="current-password"
-              label="Password"
-              name="password"
-              onChange={(event) => setPassword(event.target.value)}
-              placeholder="••••••••"
-              required
-              type="password"
-              value={password}
-            />
+            {recoveryMode ? (
+              <>
+                <FifaField
+                  autoComplete="new-password"
+                  label="New password"
+                  name="newPassword"
+                  onChange={(event) => setNewPassword(event.target.value)}
+                  placeholder="••••••••"
+                  required
+                  type="password"
+                  value={newPassword}
+                />
+                <FifaField
+                  autoComplete="new-password"
+                  label="Confirm password"
+                  name="confirmPassword"
+                  onChange={(event) => setConfirmPassword(event.target.value)}
+                  placeholder="••••••••"
+                  required
+                  type="password"
+                  value={confirmPassword}
+                />
+              </>
+            ) : (
+              <>
+                <FifaField
+                  autoComplete="email"
+                  label="Email"
+                  name="email"
+                  onChange={(event) => setEmail(event.target.value)}
+                  placeholder="you@club.com"
+                  required
+                  type="email"
+                  value={email}
+                />
+                <FifaField
+                  autoComplete="current-password"
+                  label="Password"
+                  name="password"
+                  onChange={(event) => setPassword(event.target.value)}
+                  placeholder="••••••••"
+                  required
+                  type="password"
+                  value={password}
+                />
 
-            <div className="flex items-center justify-between gap-3 text-sm">
-              <button
-                className="text-[var(--fifa-sub)] hover:text-[var(--fifa-gold-1)] disabled:opacity-50"
-                disabled={busy}
-                onClick={() => void onForgotPassword()}
-                type="button"
-              >
-                Forgot password?
-              </button>
-              <Link
-                className="text-[var(--fifa-gold-1)] hover:text-white"
-                href="/signup"
-              >
-                Create account
-              </Link>
-            </div>
+                <div className="flex items-center justify-between gap-3 text-sm">
+                  <button
+                    className="text-[var(--fifa-sub)] hover:text-[var(--fifa-gold-1)] disabled:opacity-50"
+                    disabled={busy}
+                    onClick={() => void onForgotPassword()}
+                    type="button"
+                  >
+                    Forgot password?
+                  </button>
+                  <Link
+                    className="text-[var(--fifa-gold-1)] hover:text-white"
+                    href="/signup"
+                  >
+                    Create account
+                  </Link>
+                </div>
+              </>
+            )}
 
             {error ? (
               <p className="text-sm" style={{ color: FIFA_COLORS.danger }}>
@@ -180,11 +253,24 @@ function LogInForm() {
 
             <FifaButton
               className="w-full"
-              disabled={busy || email.trim().length < 3 || password.length < 6}
+              disabled={
+                busy ||
+                (recoveryMode
+                  ? newPassword.length < 6 || confirmPassword.length < 6
+                  : email.trim().length < 3 || password.length < 6)
+              }
               type="submit"
               variant="solid"
             >
-              {busy ? "Working…" : "Login"}
+              {(() => {
+                if (busy) {
+                  return "Working…";
+                }
+                if (recoveryMode) {
+                  return "Update password";
+                }
+                return "Login";
+              })()}
             </FifaButton>
           </form>
         </Panel>

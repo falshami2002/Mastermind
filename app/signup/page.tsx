@@ -9,10 +9,8 @@ import { FifaField } from "@/app/components/fifa/FifaField";
 import { FifaShell } from "@/app/components/fifa/FifaShell";
 import { Panel } from "@/app/components/fifa/Panel";
 import { FIFA_COLORS } from "@/app/theme/fifa";
-import {
-  normalizeSessionDisplayName,
-  updatePlayerSession,
-} from "@/lib/player-session";
+import { normalizeSessionDisplayName } from "@/lib/player-session";
+import { seedDisplayNameIfEmpty } from "@/lib/player-session-seed";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import {
   isSupabaseConfigured,
@@ -69,7 +67,7 @@ export default function SignUpPage() {
         throw signUpError;
       }
 
-      updatePlayerSession({ displayName });
+      seedDisplayNameIfEmpty(displayName);
 
       if (data.session) {
         router.refresh();
