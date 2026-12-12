@@ -1,13 +1,11 @@
 name: CI
 
 on:
-  push:
-    branches: [main, "cursor/**"]
   pull_request:
     branches: [main]
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
