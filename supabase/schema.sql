@@ -62,6 +62,11 @@ create unique index lobby_players_lobby_id_user_id_idx
 alter table public.lobby_players
   alter column user_id set not null;
 
+-- One Auth user may hold only one seat across all lobbies.
+drop index if exists public.lobby_players_user_id_uidx;
+create unique index lobby_players_user_id_uidx
+  on public.lobby_players (user_id);
+
 create index if not exists lobby_players_lobby_id_idx
   on public.lobby_players (lobby_id);
 
@@ -278,6 +283,7 @@ drop function if exists public.leave_lobby(uuid, uuid);
 drop function if exists public.my_active_lobby();
 
 -- Drop every seat for this Auth user except an optional lobby (create/join reuse).
+-- Internal only — execute revoked from API roles below.
 create or replace function public._leave_user_lobbies(
   p_user_id uuid,
   p_except_lobby_id uuid default null
@@ -294,11 +300,15 @@ begin
     return;
   end if;
 
+  -- Serialize leave+create/join for this Auth user (blocks overlapping double seats).
+  perform pg_advisory_xact_lock(hashtextextended(p_user_id::text, 0));
+
   for r in
     select id, lobby_id
     from public.lobby_players
     where user_id = p_user_id
       and (p_except_lobby_id is null or lobby_id is distinct from p_except_lobby_id)
+    for update
   loop
     delete from public.lobby_players where id = r.id;
   end loop;
@@ -589,7 +599,14 @@ grant execute on function public.create_lobby(text, integer, uuid) to authentica
 grant execute on function public.join_lobby_by_code(text, text, uuid) to authenticated, service_role;
 grant execute on function public.leave_lobby(uuid, uuid) to authenticated, service_role;
 grant execute on function public.my_active_lobby() to authenticated, service_role;
-revoke execute on function public.create_lobby(text, integer, uuid) from anon;
-revoke execute on function public.join_lobby_by_code(text, text, uuid) from anon;
-revoke execute on function public.leave_lobby(uuid, uuid) from anon;
-revoke execute on function public.my_active_lobby() from anon;
+revoke execute on function public.create_lobby(text, integer, uuid) from anon, public;
+revoke execute on function public.join_lobby_by_code(text, text, uuid) from anon, public;
+revoke execute on function public.leave_lobby(uuid, uuid) from anon, public;
+revoke execute on function public.my_active_lobby() from anon, public;
+
+-- Internal helpers: not callable via the Data API.
+revoke all on function public._leave_user_lobbies(uuid, uuid) from public, anon, authenticated;
+revoke all on function public._repair_lobby(uuid) from public, anon, authenticated;
+revoke all on function public._lobby_players_after_delete() from public, anon, authenticated;
+revoke all on function public._lobby_code(integer) from public, anon, authenticated;
+revoke all on function public._lobby_payload(public.lobbies, uuid) from public, anon, authenticated;

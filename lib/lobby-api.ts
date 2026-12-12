@@ -62,13 +62,10 @@ export async function getLobby(code: string): Promise<LobbyWithPlayers> {
   return payload.lobby;
 }
 
-/** Auth-bound seat restore — null when the signed-in user has no open lobby. */
+/** Auth-bound seat restore — null only when the API reports no open seat. */
 export async function getMyActiveLobby(): Promise<LobbyWithPlayers | null> {
   const response = await fetch("/api/my-lobby");
   const payload = (await response.json()) as LobbyResponse;
-  if (response.status === 401) {
-    return null;
-  }
   if (!response.ok) {
     throw new Error(payload.error || `Request failed (${response.status})`);
   }
