@@ -1,6 +1,7 @@
 -- Run this in the Supabase SQL editor after creating a project.
--- Enables lobby create/join/leave + Realtime player list updates.
--- Safe to re-run: uses IF NOT EXISTS / CREATE OR REPLACE / drop-then-create RPCs.
+-- Tables + Realtime + repair trigger. Lobby create/join/leave authorization
+-- lives in the Next.js API (service role), not in these RPCs.
+-- Safe to re-run: uses IF NOT EXISTS / CREATE OR REPLACE / drop-then-create.
 
 create extension if not exists "pgcrypto";
 
@@ -595,14 +596,15 @@ begin
 end;
 $$;
 
-grant execute on function public.create_lobby(text, integer, uuid) to authenticated, service_role;
-grant execute on function public.join_lobby_by_code(text, text, uuid) to authenticated, service_role;
-grant execute on function public.leave_lobby(uuid, uuid) to authenticated, service_role;
-grant execute on function public.my_active_lobby() to authenticated, service_role;
-revoke execute on function public.create_lobby(text, integer, uuid) from anon, public;
-revoke execute on function public.join_lobby_by_code(text, text, uuid) from anon, public;
-revoke execute on function public.leave_lobby(uuid, uuid) from anon, public;
-revoke execute on function public.my_active_lobby() from anon, public;
+-- Mutation RPCs kept for emergency/sql tooling only — app uses Next.js + service role.
+revoke all on function public.create_lobby(text, integer, uuid) from public, anon, authenticated;
+revoke all on function public.join_lobby_by_code(text, text, uuid) from public, anon, authenticated;
+revoke all on function public.leave_lobby(uuid, uuid) from public, anon, authenticated;
+revoke all on function public.my_active_lobby() from public, anon, authenticated;
+grant execute on function public.create_lobby(text, integer, uuid) to service_role;
+grant execute on function public.join_lobby_by_code(text, text, uuid) to service_role;
+grant execute on function public.leave_lobby(uuid, uuid) to service_role;
+grant execute on function public.my_active_lobby() to service_role;
 
 -- Internal helpers: not callable via the Data API.
 revoke all on function public._leave_user_lobbies(uuid, uuid) from public, anon, authenticated;

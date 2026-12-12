@@ -1,11 +1,13 @@
-import type { SupabaseClient, User } from "@supabase/supabase-js";
+import type { User } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
+import {
+  getSupabaseServiceRoleKey,
+  supabaseConfigErrorMessage,
+} from "@/lib/supabase/env";
 import { createServerAuthClient } from "@/lib/supabase/server";
-import type { Database } from "@/lib/supabase/types";
 
 type AuthOk = {
   ok: true;
-  supabase: SupabaseClient<Database>;
   user: User;
 };
 
@@ -14,8 +16,23 @@ type AuthFail = {
   response: NextResponse;
 };
 
-/** Require a cookie Auth session; returns the user-scoped Supabase client. */
+/**
+ * Require a cookie Auth session for lobby mutations.
+ * Mutations themselves use the service-role client (authorization in Next.js).
+ */
 export async function requireAuthUser(): Promise<AuthOk | AuthFail> {
+  if (!getSupabaseServiceRoleKey()) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        {
+          error: `${supabaseConfigErrorMessage()} Also set SUPABASE_SERVICE_ROLE_KEY for lobby mutations.`,
+        },
+        { status: 503 }
+      ),
+    };
+  }
+
   const supabase = await createServerAuthClient();
   const {
     data: { user },
@@ -32,5 +49,5 @@ export async function requireAuthUser(): Promise<AuthOk | AuthFail> {
     };
   }
 
-  return { ok: true, supabase, user };
+  return { ok: true, user };
 }
