@@ -232,7 +232,7 @@ function LogInForm() {
                   </button>
                   <Link
                     className="text-[var(--fifa-gold-1)] hover:text-white"
-                    href="/signup"
+                    href={`/signup?next=${encodeURIComponent(next)}`}
                   >
                     Create account
                   </Link>

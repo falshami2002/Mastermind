@@ -5,8 +5,8 @@ import {
   isSupabaseConfigured,
   supabaseConfigErrorMessage,
 } from "@/lib/supabase/env";
+import { requireAuthUser } from "@/lib/supabase/require-user";
 import { mapRpcError, mapRpcResultPayload } from "@/lib/supabase/rpc";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type { LobbyWithPlayers } from "@/lib/supabase/types";
 
 export const runtime = "nodejs";
@@ -23,6 +23,11 @@ export async function POST(request: Request) {
       { error: supabaseConfigErrorMessage() },
       { status: 503 }
     );
+  }
+
+  const auth = await requireAuthUser();
+  if (!auth.ok) {
+    return auth.response;
   }
 
   let body: JoinLobbyBody;
@@ -56,8 +61,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const supabase = createServerSupabaseClient();
-    const { data, error } = await supabase.rpc("join_lobby_by_code", {
+    const { data, error } = await auth.supabase.rpc("join_lobby_by_code", {
       p_code: code,
       p_display_name: displayName,
       p_client_id: clientId,

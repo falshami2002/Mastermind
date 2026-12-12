@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import type { FormEvent } from "react";
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { FifaButton } from "@/app/components/fifa/FifaButton";
 import { FifaField } from "@/app/components/fifa/FifaField";
 import { FifaShell } from "@/app/components/fifa/FifaShell";
@@ -11,6 +11,7 @@ import { Panel } from "@/app/components/fifa/Panel";
 import { FIFA_COLORS } from "@/app/theme/fifa";
 import { normalizeSessionDisplayName } from "@/lib/player-session";
 import { seedDisplayNameIfEmpty } from "@/lib/player-session-seed";
+import { isSafeRelativePath } from "@/lib/safe-path";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import {
   isSupabaseConfigured,
@@ -18,7 +19,24 @@ import {
 } from "@/lib/supabase/env";
 
 export default function SignUpPage() {
+  return (
+    <Suspense
+      fallback={
+        <FifaShell active="signup">
+          <div className="py-16 text-center text-sm tracking-[0.16em] text-[var(--fifa-sub)] uppercase">
+            Loading…
+          </div>
+        </FifaShell>
+      }
+    >
+      <SignUpForm />
+    </Suspense>
+  );
+}
+
+function SignUpForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [email, setEmail] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -26,6 +44,10 @@ export default function SignUpPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+
+  const nextRaw = searchParams.get("next") ?? "/dashboard";
+  const next = isSafeRelativePath(nextRaw) ? nextRaw : "/dashboard";
+  const loginHref = `/login?next=${encodeURIComponent(next)}`;
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -71,7 +93,7 @@ export default function SignUpPage() {
 
       if (data.session) {
         router.refresh();
-        router.push("/dashboard");
+        router.push(next);
         return;
       }
 
@@ -148,7 +170,7 @@ export default function SignUpPage() {
               Already registered?{" "}
               <Link
                 className="text-[var(--fifa-gold-1)] hover:text-white"
-                href="/login"
+                href={loginHref}
               >
                 Sign in
               </Link>

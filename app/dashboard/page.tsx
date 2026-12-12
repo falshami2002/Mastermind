@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { FormEvent } from "react";
 import {
@@ -18,7 +19,13 @@ import { useAuthUser } from "@/app/components/useAuthUser";
 import { useLobbyRealtime } from "@/app/components/useLobbyRealtime";
 import { FIFA_COLORS } from "@/app/theme/fifa";
 import { normalizeLobbyCode } from "@/lib/lobbies";
-import { createLobby, getLobby, joinLobby, leaveLobby } from "@/lib/lobby-api";
+import {
+  createLobby,
+  getLobby,
+  getMyActiveLobby,
+  joinLobby,
+  leaveLobby,
+} from "@/lib/lobby-api";
 import { buildLobbyShareUrl, copyText } from "@/lib/lobby-share";
 import type { PlayerSession } from "@/lib/player-session";
 import {
@@ -61,7 +68,19 @@ function DashboardContent() {
     searchParams.get("mode") === "join" || codeFromUrl.length >= 4
       ? "join"
       : "create";
-  const { displayName: authDisplayName } = useAuthUser();
+  const {
+    user,
+    loading: authLoading,
+    displayName: authDisplayName,
+  } = useAuthUser();
+  const signedIn = Boolean(user);
+
+  const authNext = useMemo(() => {
+    const query = searchParams.toString();
+    return query ? `${pathname}?${query}` : pathname;
+  }, [pathname, searchParams]);
+  const loginHref = `/login?next=${encodeURIComponent(authNext)}`;
+  const signupHref = `/signup?next=${encodeURIComponent(authNext)}`;
 
   const setMode = useCallback(
     (next: Mode) => {
@@ -90,8 +109,12 @@ function DashboardContent() {
   const restoreGenerationRef = useRef(0);
 
   const restoreSession = useCallback(async () => {
+    if (authLoading) {
+      return;
+    }
+
     const generation = ++restoreGenerationRef.current;
-    const current = loadPlayerSession();
+    let current = loadPlayerSession();
     if (generation !== restoreGenerationRef.current) {
       return;
     }
@@ -100,67 +123,113 @@ function DashboardContent() {
     setDisplayName(current.displayName);
     setFormError(null);
 
-    if (!current.lobby) {
+    // Signed out: keep local membership for after sign-in, but never show a seat.
+    if (!user) {
       setActiveLobby(null);
       setRestoring(false);
       return;
     }
 
+    // Account switch / pre-auth local seat — drop the other account's local claim.
+    if (current.lobby && current.userId && current.userId !== user.id) {
+      current = clearLobbyMembership();
+      if (generation !== restoreGenerationRef.current) {
+        return;
+      }
+      setSession(current);
+    }
+
     setRestoring(true);
     try {
-      const lobby = await getLobby(current.lobby.code);
+      let lobby: LobbyWithPlayers | null = null;
+      let preferredPlayerId: string | null =
+        current.lobby && current.userId === user.id
+          ? current.lobby.playerId
+          : null;
+
+      if (current.lobby && current.userId === user.id) {
+        try {
+          lobby = await getLobby(current.lobby.code);
+          if (generation !== restoreGenerationRef.current) {
+            return;
+          }
+          const localMembership = membershipFromLobby(
+            lobby,
+            current.lobby.playerId
+          );
+          if (!localMembership) {
+            lobby = null;
+            preferredPlayerId = null;
+          }
+        } catch (err) {
+          if (generation !== restoreGenerationRef.current) {
+            return;
+          }
+          const message = err instanceof Error ? err.message : "";
+          if (!LOBBY_GONE_RE.test(message)) {
+            throw err;
+          }
+          lobby = null;
+          preferredPlayerId = null;
+        }
+      }
+
+      // Auth is source of truth when local cache is missing or stale.
+      if (!lobby) {
+        lobby = await getMyActiveLobby();
+        if (generation !== restoreGenerationRef.current) {
+          return;
+        }
+      }
+
       if (generation !== restoreGenerationRef.current) {
         return;
       }
 
-      const membership = membershipFromLobby(lobby, current.lobby.playerId);
-      // Re-check before any session write — leave may have invalidated us.
-      if (generation !== restoreGenerationRef.current) {
-        return;
-      }
-      if (membership) {
-        const next = updatePlayerSession({
-          displayName: current.displayName,
-          lobby: membership,
-        });
-        setSession(next);
-        setActiveLobby(lobby);
-        // Keep an invite deep-link code if present; otherwise show the restored room.
-        setJoinCode((prev) =>
-          normalizeLobbyCode(prev).length >= 4 ? prev : lobby.code
-        );
-      } else {
-        // Lobby exists but we are no longer a member.
+      if (!lobby) {
         const cleared = clearLobbyMembership();
         setSession(cleared);
         setActiveLobby(null);
+        return;
       }
+
+      const membership = membershipFromLobby(
+        lobby,
+        lobby.your_player_id ?? preferredPlayerId
+      );
+      if (!membership) {
+        const cleared = clearLobbyMembership();
+        setSession(cleared);
+        setActiveLobby(null);
+        return;
+      }
+
+      const next = updatePlayerSession({
+        displayName: current.displayName,
+        userId: user.id,
+        lobby: membership,
+      });
+      setSession(next);
+      setActiveLobby(lobby);
+      const restoredCode = lobby.code;
+      setJoinCode((prev) =>
+        normalizeLobbyCode(prev).length >= 4 ? prev : restoredCode
+      );
     } catch (err) {
       if (generation !== restoreGenerationRef.current) {
         return;
       }
       const message = err instanceof Error ? err.message : "";
-      // Only drop the saved membership when the lobby is gone — keep it on
-      // transient network/API failures so the player can retry or leave.
-      if (LOBBY_GONE_RE.test(message)) {
-        if (generation !== restoreGenerationRef.current) {
-          return;
-        }
-        const cleared = clearLobbyMembership();
-        setSession(cleared);
-        setActiveLobby(null);
-      } else {
-        setFormError(
-          message ||
-            "Could not restore your lobby. Retry or leave to free your seat."
-        );
-      }
+      setFormError(
+        message ||
+          "Could not restore your lobby. Retry or leave to free your seat."
+      );
     } finally {
       if (generation === restoreGenerationRef.current) {
         setRestoring(false);
       }
     }
-  }, []);
+  }, [authLoading, user]);
 
   useEffect(() => {
     void restoreSession();
@@ -252,13 +321,14 @@ function DashboardContent() {
   // Saved membership without a live lobby (failed restore) — block create/join
   // until the player retries or leaves so the old seat is not orphaned.
   const pendingMembership = Boolean(
-    session?.lobby && !activeLobby && !restoring
+    signedIn && session?.lobby && !activeLobby && !restoring
   );
-  const hasMembership = Boolean(activeLobby || session?.lobby);
+  const hasMembership = Boolean(signedIn && (activeLobby || session?.lobby));
+  const showSignInGate = !(authLoading || signedIn);
 
   async function onCreate(event: FormEvent) {
     event.preventDefault();
-    if (!session || hasMembership) {
+    if (!(session && signedIn) || hasMembership) {
       return;
     }
     setBusy(true);
@@ -271,7 +341,13 @@ function DashboardContent() {
           "Created lobby but could not identify your player row."
         );
       }
-      setSession(updatePlayerSession({ displayName, lobby: membership }));
+      setSession(
+        updatePlayerSession({
+          displayName,
+          userId: user?.id ?? null,
+          lobby: membership,
+        })
+      );
       setActiveLobby(next);
       setJoinCode(next.code);
     } catch (err) {
@@ -285,7 +361,7 @@ function DashboardContent() {
 
   async function onJoin(event: FormEvent) {
     event.preventDefault();
-    if (!session || hasMembership) {
+    if (!(session && signedIn) || hasMembership) {
       return;
     }
     setBusy(true);
@@ -296,7 +372,13 @@ function DashboardContent() {
       if (!membership) {
         throw new Error("Joined lobby but could not identify your player row.");
       }
-      setSession(updatePlayerSession({ displayName, lobby: membership }));
+      setSession(
+        updatePlayerSession({
+          displayName,
+          userId: user?.id ?? null,
+          lobby: membership,
+        })
+      );
       setActiveLobby(next);
       setJoinCode(next.code);
     } catch (err) {
@@ -310,7 +392,8 @@ function DashboardContent() {
 
   async function onLeave() {
     const lobbyId = activeLobby?.id ?? session?.lobby?.id;
-    if (!(session && lobbyId)) {
+    if (!(session && lobbyId && signedIn)) {
+      setFormError("Sign in to leave this lobby.");
       return;
     }
     // Invalidate any in-flight restore before clearing membership.
@@ -392,8 +475,8 @@ function DashboardContent() {
           HEAD TO HEAD
         </h1>
         <p className="mt-2 max-w-xl text-sm text-[var(--fifa-sub)]">
-          Your name and client id stick across refresh. Leave when you are done
-          so the squad can reopen.
+          Sign in to create or join. Your seat is tied to your account; refresh
+          keeps you in the room until you leave.
         </p>
       </header>
 
@@ -440,11 +523,14 @@ function DashboardContent() {
                     if (pendingMembership) {
                       return `Saved seat in ${session?.lobby?.code ?? "lobby"} could not be restored.`;
                     }
+                    if (!signedIn) {
+                      return "Sign in to claim a seat in a lobby.";
+                    }
                     return "Create a room or enter a code.";
                   })()}
                 </p>
               </div>
-              {hasMembership ? null : (
+              {hasMembership || !signedIn ? null : (
                 <div className="flex overflow-hidden border border-white/15">
                   <button
                     className={`px-3 py-1.5 text-[11px] font-semibold tracking-[0.14em] uppercase ${
@@ -472,6 +558,34 @@ function DashboardContent() {
               )}
             </div>
 
+            {authLoading ? (
+              <p className="text-sm text-[var(--fifa-sub)]">
+                Checking your account…
+              </p>
+            ) : null}
+
+            {showSignInGate ? (
+              <div className="flex flex-col gap-3">
+                <p className="text-sm text-[var(--fifa-sub)]">
+                  {joinCode.trim().length >= 4
+                    ? `Invite code ${joinCode} is ready. Sign in to join.`
+                    : "Lobbies are tied to your Auth account."}
+                </p>
+                <Link
+                  className="inline-flex items-center justify-center border border-[var(--fifa-gold-1)] bg-[var(--fifa-gold-1)] px-4 py-3 text-center text-xs font-semibold tracking-[0.16em] text-black uppercase transition hover:brightness-110"
+                  href={loginHref}
+                >
+                  Sign in to play
+                </Link>
+                <Link
+                  className="text-center text-xs tracking-[0.14em] text-[var(--fifa-gold-1)] uppercase hover:underline"
+                  href={signupHref}
+                >
+                  Create an account
+                </Link>
+              </div>
+            ) : null}
+
             {activeLobby ? (
               <div className="flex flex-col gap-3">
                 <p className="text-sm text-[var(--fifa-sub)]">
@@ -480,7 +594,7 @@ function DashboardContent() {
                     : "Leave anytime. The host stays unless the room empties."}
                 </p>
                 <FifaButton
-                  disabled={busy || restoring}
+                  disabled={busy || restoring || !signedIn}
                   onClick={() => void onLeave()}
                   type="button"
                   variant="ghost"
@@ -490,7 +604,7 @@ function DashboardContent() {
               </div>
             ) : null}
 
-            {pendingMembership ? (
+            {pendingMembership && signedIn ? (
               <div className="flex flex-col gap-3">
                 <p className="text-sm text-[var(--fifa-sub)]">
                   Retry to rejoin, or leave so your seat is freed before
@@ -515,7 +629,7 @@ function DashboardContent() {
               </div>
             ) : null}
 
-            {!(hasMembership || restoring) && mode === "create" ? (
+            {signedIn && !(hasMembership || restoring) && mode === "create" ? (
               <form className="flex flex-col gap-4" onSubmit={onCreate}>
                 <p className="text-sm text-[var(--fifa-sub)]">
                   Hosts get a shareable code after the lobby opens.
@@ -530,7 +644,7 @@ function DashboardContent() {
               </form>
             ) : null}
 
-            {!(hasMembership || restoring) && mode === "join" ? (
+            {signedIn && !(hasMembership || restoring) && mode === "join" ? (
               <form className="flex flex-col gap-4" onSubmit={onJoin}>
                 <FifaField
                   className="tracking-[0.2em] uppercase"

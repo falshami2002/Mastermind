@@ -33,13 +33,16 @@ bun install
 bun run dev
 ```
 
-Open `/dashboard` to create or join a lobby. The browser keeps a local player session (`clientId` + display name + current lobby) so refresh restores membership. Without env vars, API routes return `503` with a clear configuration message.
+Open `/dashboard` to create or join a lobby (sign-in required). Each seat is bound to `auth.users` via `lobby_players.user_id`; the browser still keeps a local `clientId` for device continuity and refresh restore. Invite links stay public to browse, but create/join/leave need a cookie Auth session. Without env vars, API routes return `503` with a clear configuration message.
 
 Auth: enable the Email provider under Authentication → Providers, then use `/signup` and `/login`. Display names from Auth seed the lobby player name. Share a lobby from the squad panel (copy code or invite link `/dashboard?mode=join&code=…`).
 
 ## API
 
+Mutations require a signed-in Supabase Auth cookie session (`401` otherwise). Anon execute on create/join/leave RPCs is revoked; only `authenticated` (+ `service_role`) may call them.
+
 - `POST /api/create-lobby` `{ "displayName": "Firas", "clientId": "<uuid>", "maxPlayers": 4 }`
 - `POST /api/join-lobby` `{ "code": "ABC123", "displayName": "Alex", "clientId": "<uuid>" }`
-- `POST /api/leave-lobby` `{ "lobbyId": "<uuid>", "clientId": "<uuid>" }`
-- `GET /api/lobby/:code`
+- `POST /api/leave-lobby` `{ "lobbyId": "<uuid>", "clientId": "<uuid>" }` (`clientId` optional; leave matches the Auth user)
+- `GET /api/my-lobby` (signed-in seat restore; `{ "lobby": null }` when none)
+- `GET /api/lobby/:code` (public read)

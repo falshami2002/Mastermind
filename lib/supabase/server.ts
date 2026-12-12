@@ -12,8 +12,9 @@ import {
 import type { Database } from "./types";
 
 /**
- * Server-only client for lobby RPCs / Data API.
+ * Server-only client for public reads / admin Data API.
  * Prefers service role when set; otherwise anon key. No user session.
+ * Do not use for create/join/leave — those need auth.uid() via createServerAuthClient.
  */
 export function createServerSupabaseClient(): SupabaseClient<Database> {
   if (!isSupabaseConfigured()) {
@@ -30,7 +31,7 @@ export function createServerSupabaseClient(): SupabaseClient<Database> {
   });
 }
 
-/** Cookie-backed server client for reading the signed-in user. */
+/** Cookie-backed server client: Auth session + RPCs that need auth.uid(). */
 export async function createServerAuthClient(): Promise<
   SupabaseClient<Database>
 > {
