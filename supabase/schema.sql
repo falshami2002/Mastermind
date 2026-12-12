@@ -275,6 +275,68 @@ drop function if exists public.create_lobby(text, integer, uuid);
 drop function if exists public.join_lobby_by_code(text, text);
 drop function if exists public.join_lobby_by_code(text, text, uuid);
 drop function if exists public.leave_lobby(uuid, uuid);
+drop function if exists public.my_active_lobby();
+
+-- Drop every seat for this Auth user except an optional lobby (create/join reuse).
+create or replace function public._leave_user_lobbies(
+  p_user_id uuid,
+  p_except_lobby_id uuid default null
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  r record;
+begin
+  if p_user_id is null then
+    return;
+  end if;
+
+  for r in
+    select id, lobby_id
+    from public.lobby_players
+    where user_id = p_user_id
+      and (p_except_lobby_id is null or lobby_id is distinct from p_except_lobby_id)
+  loop
+    delete from public.lobby_players where id = r.id;
+  end loop;
+end;
+$$;
+
+-- Current non-closed seat for the signed-in Auth user (refresh / new device).
+create or replace function public.my_active_lobby()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_user_id uuid := auth.uid();
+  v_player public.lobby_players%rowtype;
+  v_lobby public.lobbies%rowtype;
+begin
+  if v_user_id is null then
+    raise exception 'Sign in required.' using errcode = '42501';
+  end if;
+
+  select p.* into v_player
+  from public.lobby_players p
+  join public.lobbies l on l.id = p.lobby_id
+  where p.user_id = v_user_id
+    and l.status is distinct from 'closed'
+  order by p.joined_at desc
+  limit 1;
+
+  if not found then
+    return null;
+  end if;
+
+  select * into v_lobby from public.lobbies where id = v_player.lobby_id;
+  return public._lobby_payload(v_lobby, v_player.client_id);
+end;
+$$;
 
 -- Atomic create: lobby + host player bound to auth.uid().
 create or replace function public.create_lobby(
@@ -298,6 +360,9 @@ begin
   if v_user_id is null then
     raise exception 'Sign in required.' using errcode = '42501';
   end if;
+
+  -- One active seat per Auth user.
+  perform public._leave_user_lobbies(v_user_id);
   if char_length(v_name) < 2 then
     raise exception 'displayName must be at least 2 characters.' using errcode = '22023';
   end if;
@@ -377,6 +442,8 @@ begin
     and user_id = v_user_id;
 
   if found then
+    -- Drop seats in other lobbies; keep this room.
+    perform public._leave_user_lobbies(v_user_id, v_lobby.id);
     update public.lobby_players
     set display_name = v_name,
         client_id = v_client_id
@@ -398,6 +465,8 @@ begin
   if v_lobby.status is distinct from 'open' then
     raise exception 'Lobby is % and cannot be joined.', v_lobby.status using errcode = 'P0001';
   end if;
+
+  perform public._leave_user_lobbies(v_user_id);
 
   select count(*) into v_count
   from public.lobby_players
@@ -519,6 +588,8 @@ $$;
 grant execute on function public.create_lobby(text, integer, uuid) to authenticated, service_role;
 grant execute on function public.join_lobby_by_code(text, text, uuid) to authenticated, service_role;
 grant execute on function public.leave_lobby(uuid, uuid) to authenticated, service_role;
+grant execute on function public.my_active_lobby() to authenticated, service_role;
 revoke execute on function public.create_lobby(text, integer, uuid) from anon;
 revoke execute on function public.join_lobby_by_code(text, text, uuid) from anon;
 revoke execute on function public.leave_lobby(uuid, uuid) from anon;
+revoke execute on function public.my_active_lobby() from anon;

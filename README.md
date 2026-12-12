@@ -44,4 +44,5 @@ Mutations require a signed-in Supabase Auth cookie session (`401` otherwise). An
 - `POST /api/create-lobby` `{ "displayName": "Firas", "clientId": "<uuid>", "maxPlayers": 4 }`
 - `POST /api/join-lobby` `{ "code": "ABC123", "displayName": "Alex", "clientId": "<uuid>" }`
 - `POST /api/leave-lobby` `{ "lobbyId": "<uuid>", "clientId": "<uuid>" }` (`clientId` optional; leave matches the Auth user)
+- `GET /api/my-lobby` (signed-in seat restore; `{ "lobby": null }` when none)
 - `GET /api/lobby/:code` (public read)

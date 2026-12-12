@@ -19,7 +19,13 @@ import { useAuthUser } from "@/app/components/useAuthUser";
 import { useLobbyRealtime } from "@/app/components/useLobbyRealtime";
 import { FIFA_COLORS } from "@/app/theme/fifa";
 import { normalizeLobbyCode } from "@/lib/lobbies";
-import { createLobby, getLobby, joinLobby, leaveLobby } from "@/lib/lobby-api";
+import {
+  createLobby,
+  getLobby,
+  getMyActiveLobby,
+  joinLobby,
+  leaveLobby,
+} from "@/lib/lobby-api";
 import { buildLobbyShareUrl, copyText } from "@/lib/lobby-share";
 import type { PlayerSession } from "@/lib/player-session";
 import {
@@ -108,7 +114,7 @@ function DashboardContent() {
     }
 
     const generation = ++restoreGenerationRef.current;
-    const current = loadPlayerSession();
+    let current = loadPlayerSession();
     if (generation !== restoreGenerationRef.current) {
       return;
     }
@@ -117,71 +123,107 @@ function DashboardContent() {
     setDisplayName(current.displayName);
     setFormError(null);
 
-    // Seats belong to Auth users — never restore a lobby UI while signed out
-    // or after an account switch / pre-auth local seat.
-    if (!(user && current.lobby && current.userId === user.id)) {
-      if (current.lobby) {
-        const cleared = clearLobbyMembership();
-        if (generation !== restoreGenerationRef.current) {
-          return;
-        }
-        setSession(cleared);
-      }
+    // Signed out: keep local membership for after sign-in, but never show a seat.
+    if (!user) {
       setActiveLobby(null);
       setRestoring(false);
       return;
     }
 
+    // Account switch / pre-auth local seat — drop the other account's local claim.
+    if (current.lobby && current.userId && current.userId !== user.id) {
+      current = clearLobbyMembership();
+      if (generation !== restoreGenerationRef.current) {
+        return;
+      }
+      setSession(current);
+    }
+
     setRestoring(true);
     try {
-      const lobby = await getLobby(current.lobby.code);
+      let lobby: LobbyWithPlayers | null = null;
+      let preferredPlayerId: string | null =
+        current.lobby && current.userId === user.id
+          ? current.lobby.playerId
+          : null;
+
+      if (current.lobby && current.userId === user.id) {
+        try {
+          lobby = await getLobby(current.lobby.code);
+          if (generation !== restoreGenerationRef.current) {
+            return;
+          }
+          const localMembership = membershipFromLobby(
+            lobby,
+            current.lobby.playerId
+          );
+          if (!localMembership) {
+            lobby = null;
+            preferredPlayerId = null;
+          }
+        } catch (err) {
+          if (generation !== restoreGenerationRef.current) {
+            return;
+          }
+          const message = err instanceof Error ? err.message : "";
+          if (!LOBBY_GONE_RE.test(message)) {
+            throw err;
+          }
+          lobby = null;
+          preferredPlayerId = null;
+        }
+      }
+
+      // Auth is source of truth when local cache is missing or stale.
+      if (!lobby) {
+        lobby = await getMyActiveLobby();
+        if (generation !== restoreGenerationRef.current) {
+          return;
+        }
+      }
+
       if (generation !== restoreGenerationRef.current) {
         return;
       }
 
-      const membership = membershipFromLobby(lobby, current.lobby.playerId);
-      // Re-check before any session write — leave may have invalidated us.
-      if (generation !== restoreGenerationRef.current) {
-        return;
-      }
-      if (membership) {
-        const next = updatePlayerSession({
-          displayName: current.displayName,
-          userId: user.id,
-          lobby: membership,
-        });
-        setSession(next);
-        setActiveLobby(lobby);
-        // Keep an invite deep-link code if present; otherwise show the restored room.
-        setJoinCode((prev) =>
-          normalizeLobbyCode(prev).length >= 4 ? prev : lobby.code
-        );
-      } else {
-        // Lobby exists but we are no longer a member.
+      if (!lobby) {
         const cleared = clearLobbyMembership();
         setSession(cleared);
         setActiveLobby(null);
+        return;
       }
+
+      const membership = membershipFromLobby(
+        lobby,
+        lobby.your_player_id ?? preferredPlayerId
+      );
+      if (!membership) {
+        const cleared = clearLobbyMembership();
+        setSession(cleared);
+        setActiveLobby(null);
+        return;
+      }
+
+      const next = updatePlayerSession({
+        displayName: current.displayName,
+        userId: user.id,
+        lobby: membership,
+      });
+      setSession(next);
+      setActiveLobby(lobby);
+      const restoredCode = lobby.code;
+      setJoinCode((prev) =>
+        normalizeLobbyCode(prev).length >= 4 ? prev : restoredCode
+      );
     } catch (err) {
       if (generation !== restoreGenerationRef.current) {
         return;
       }
       const message = err instanceof Error ? err.message : "";
-      // Only drop the saved membership when the lobby is gone — keep it on
-      // transient network/API failures so the player can retry or leave.
-      if (LOBBY_GONE_RE.test(message)) {
-        if (generation !== restoreGenerationRef.current) {
-          return;
-        }
-        const cleared = clearLobbyMembership();
-        setSession(cleared);
-        setActiveLobby(null);
-      } else {
-        setFormError(
-          message ||
-            "Could not restore your lobby. Retry or leave to free your seat."
-        );
-      }
+      setFormError(
+        message ||
+          "Could not restore your lobby. Retry or leave to free your seat."
+      );
     } finally {
       if (generation === restoreGenerationRef.current) {
         setRestoring(false);

@@ -111,6 +111,10 @@ export type Database = {
         };
         Returns: LeaveLobbyResult;
       };
+      my_active_lobby: {
+        Args: Record<string, never>;
+        Returns: LobbyWithPlayers | null;
+      };
     };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
