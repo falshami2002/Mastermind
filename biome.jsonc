@@ -2,7 +2,9 @@
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "extends": ["ultracite/biome/core", "ultracite/biome/react", "ultracite/biome/next"],
   "files": {
-    "includes": ["**", "!public/**", "!.next/**", "!node_modules/**", "!coverage/**"]
+    // Ultracite already provides the `**` catch-all; Biome forbids adding another.
+    // Folder ignores use `!name` (Biome 2.2+), not `!name/**`.
+    "includes": ["!public", "!.next", "!node_modules", "!coverage"]
   },
   "linter": {
     "rules": {
