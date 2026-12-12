@@ -4,8 +4,8 @@ import {
   isSupabaseConfigured,
   supabaseConfigErrorMessage,
 } from "@/lib/supabase/env";
+import { requireAuthUser } from "@/lib/supabase/require-user";
 import { mapRpcError } from "@/lib/supabase/rpc";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type { LeaveLobbyResult } from "@/lib/supabase/types";
 
 export const runtime = "nodejs";
@@ -23,6 +23,11 @@ export async function POST(request: Request) {
     );
   }
 
+  const auth = await requireAuthUser();
+  if (!auth.ok) {
+    return auth.response;
+  }
+
   let body: LeaveLobbyBody;
   try {
     body = (await request.json()) as LeaveLobbyBody;
@@ -33,18 +38,23 @@ export async function POST(request: Request) {
   const lobbyId = body.lobbyId?.trim() ?? "";
   const clientId = body.clientId?.trim() ?? "";
 
-  if (!(isUuid(lobbyId) && isUuid(clientId))) {
+  if (!isUuid(lobbyId)) {
     return NextResponse.json(
-      { error: "lobbyId and clientId must be valid UUIDs." },
+      { error: "lobbyId must be a valid UUID." },
+      { status: 400 }
+    );
+  }
+  if (clientId && !isUuid(clientId)) {
+    return NextResponse.json(
+      { error: "clientId must be a valid UUID." },
       { status: 400 }
     );
   }
 
   try {
-    const supabase = createServerSupabaseClient();
-    const { data, error } = await supabase.rpc("leave_lobby", {
+    const { data, error } = await auth.supabase.rpc("leave_lobby", {
       p_lobby_id: lobbyId,
-      p_client_id: clientId,
+      p_client_id: clientId || undefined,
     });
 
     if (error) {

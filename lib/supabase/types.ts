@@ -17,6 +17,8 @@ export type LobbyPlayer = {
   joined_at: string;
   /** Never exposed to browsers; RPC payloads set this to null. */
   client_id?: string | null;
+  /** Auth owner; never exposed in public payloads. */
+  user_id?: string | null;
 };
 
 export type LobbyWithPlayers = Lobby & {
@@ -62,6 +64,7 @@ export type Database = {
           is_host?: boolean;
           joined_at?: string;
           client_id?: string | null;
+          user_id?: string | null;
         };
         Update: {
           id?: string;
@@ -70,6 +73,7 @@ export type Database = {
           is_host?: boolean;
           joined_at?: string;
           client_id?: string | null;
+          user_id?: string | null;
         };
         Relationships: [
           {
@@ -103,7 +107,7 @@ export type Database = {
       leave_lobby: {
         Args: {
           p_lobby_id: string;
-          p_client_id: string;
+          p_client_id?: string;
         };
         Returns: LeaveLobbyResult;
       };

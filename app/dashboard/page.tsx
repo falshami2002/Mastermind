@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { FormEvent } from "react";
 import {
@@ -61,7 +62,19 @@ function DashboardContent() {
     searchParams.get("mode") === "join" || codeFromUrl.length >= 4
       ? "join"
       : "create";
-  const { displayName: authDisplayName } = useAuthUser();
+  const {
+    user,
+    loading: authLoading,
+    displayName: authDisplayName,
+  } = useAuthUser();
+  const signedIn = Boolean(user);
+
+  const authNext = useMemo(() => {
+    const query = searchParams.toString();
+    return query ? `${pathname}?${query}` : pathname;
+  }, [pathname, searchParams]);
+  const loginHref = `/login?next=${encodeURIComponent(authNext)}`;
+  const signupHref = `/signup?next=${encodeURIComponent(authNext)}`;
 
   const setMode = useCallback(
     (next: Mode) => {
@@ -255,10 +268,11 @@ function DashboardContent() {
     session?.lobby && !activeLobby && !restoring
   );
   const hasMembership = Boolean(activeLobby || session?.lobby);
+  const showSignInGate = !(authLoading || signedIn || activeLobby);
 
   async function onCreate(event: FormEvent) {
     event.preventDefault();
-    if (!session || hasMembership) {
+    if (!(session && signedIn) || hasMembership) {
       return;
     }
     setBusy(true);
@@ -285,7 +299,7 @@ function DashboardContent() {
 
   async function onJoin(event: FormEvent) {
     event.preventDefault();
-    if (!session || hasMembership) {
+    if (!(session && signedIn) || hasMembership) {
       return;
     }
     setBusy(true);
@@ -310,7 +324,8 @@ function DashboardContent() {
 
   async function onLeave() {
     const lobbyId = activeLobby?.id ?? session?.lobby?.id;
-    if (!(session && lobbyId)) {
+    if (!(session && lobbyId && signedIn)) {
+      setFormError("Sign in to leave this lobby.");
       return;
     }
     // Invalidate any in-flight restore before clearing membership.
@@ -392,8 +407,8 @@ function DashboardContent() {
           HEAD TO HEAD
         </h1>
         <p className="mt-2 max-w-xl text-sm text-[var(--fifa-sub)]">
-          Your name and client id stick across refresh. Leave when you are done
-          so the squad can reopen.
+          Sign in to create or join. Your seat is tied to your account; refresh
+          keeps you in the room until you leave.
         </p>
       </header>
 
@@ -440,11 +455,14 @@ function DashboardContent() {
                     if (pendingMembership) {
                       return `Saved seat in ${session?.lobby?.code ?? "lobby"} could not be restored.`;
                     }
+                    if (!signedIn) {
+                      return "Sign in to claim a seat in a lobby.";
+                    }
                     return "Create a room or enter a code.";
                   })()}
                 </p>
               </div>
-              {hasMembership ? null : (
+              {hasMembership || !signedIn ? null : (
                 <div className="flex overflow-hidden border border-white/15">
                   <button
                     className={`px-3 py-1.5 text-[11px] font-semibold tracking-[0.14em] uppercase ${
@@ -472,6 +490,34 @@ function DashboardContent() {
               )}
             </div>
 
+            {authLoading ? (
+              <p className="text-sm text-[var(--fifa-sub)]">
+                Checking your account…
+              </p>
+            ) : null}
+
+            {showSignInGate ? (
+              <div className="flex flex-col gap-3">
+                <p className="text-sm text-[var(--fifa-sub)]">
+                  {joinCode.trim().length >= 4
+                    ? `Invite code ${joinCode} is ready. Sign in to join.`
+                    : "Lobbies are tied to your Auth account."}
+                </p>
+                <Link
+                  className="inline-flex items-center justify-center border border-[var(--fifa-gold-1)] bg-[var(--fifa-gold-1)] px-4 py-3 text-center text-xs font-semibold tracking-[0.16em] text-black uppercase transition hover:brightness-110"
+                  href={loginHref}
+                >
+                  Sign in to play
+                </Link>
+                <Link
+                  className="text-center text-xs tracking-[0.14em] text-[var(--fifa-gold-1)] uppercase hover:underline"
+                  href={signupHref}
+                >
+                  Create an account
+                </Link>
+              </div>
+            ) : null}
+
             {activeLobby ? (
               <div className="flex flex-col gap-3">
                 <p className="text-sm text-[var(--fifa-sub)]">
@@ -480,7 +526,7 @@ function DashboardContent() {
                     : "Leave anytime. The host stays unless the room empties."}
                 </p>
                 <FifaButton
-                  disabled={busy || restoring}
+                  disabled={busy || restoring || !signedIn}
                   onClick={() => void onLeave()}
                   type="button"
                   variant="ghost"
@@ -490,7 +536,7 @@ function DashboardContent() {
               </div>
             ) : null}
 
-            {pendingMembership ? (
+            {pendingMembership && signedIn ? (
               <div className="flex flex-col gap-3">
                 <p className="text-sm text-[var(--fifa-sub)]">
                   Retry to rejoin, or leave so your seat is freed before
@@ -515,7 +561,7 @@ function DashboardContent() {
               </div>
             ) : null}
 
-            {!(hasMembership || restoring) && mode === "create" ? (
+            {signedIn && !(hasMembership || restoring) && mode === "create" ? (
               <form className="flex flex-col gap-4" onSubmit={onCreate}>
                 <p className="text-sm text-[var(--fifa-sub)]">
                   Hosts get a shareable code after the lobby opens.
@@ -530,7 +576,7 @@ function DashboardContent() {
               </form>
             ) : null}
 
-            {!(hasMembership || restoring) && mode === "join" ? (
+            {signedIn && !(hasMembership || restoring) && mode === "join" ? (
               <form className="flex flex-col gap-4" onSubmit={onJoin}>
                 <FifaField
                   className="tracking-[0.2em] uppercase"

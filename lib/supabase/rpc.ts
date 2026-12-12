@@ -30,6 +30,13 @@ export function mapRpcError(error: RpcLikeError): {
     return { status: 409, message };
   }
   if (
+    lowered.includes("sign in required") ||
+    lowered.includes("not authenticated") ||
+    error.code === "42501"
+  ) {
+    return { status: 401, message };
+  }
+  if (
     lowered.includes("must be") ||
     lowered.includes("required") ||
     error.code === "22023"

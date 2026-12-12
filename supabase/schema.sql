@@ -48,6 +48,20 @@ where client_id is null;
 alter table public.lobby_players
   alter column client_id set not null;
 
+-- Bind seats to Supabase Auth users (create/join/leave require a signed-in JWT).
+alter table public.lobby_players
+  add column if not exists user_id uuid references auth.users (id) on delete cascade;
+
+-- Guest/pre-auth rows cannot be left via Auth; clear them on migrate.
+delete from public.lobby_players where user_id is null;
+
+drop index if exists public.lobby_players_lobby_id_user_id_idx;
+create unique index lobby_players_lobby_id_user_id_idx
+  on public.lobby_players (lobby_id, user_id);
+
+alter table public.lobby_players
+  alter column user_id set not null;
+
 create index if not exists lobby_players_lobby_id_idx
   on public.lobby_players (lobby_id);
 
@@ -70,8 +84,7 @@ begin
   end;
 end $$;
 
--- Anon/authenticated may SELECT lobbies and public player columns only.
--- Mutations go through security-definer RPCs; tighten further with auth later.
+-- Public SELECT only. Mutations go through auth-gated security-definer RPCs.
 alter table public.lobbies enable row level security;
 alter table public.lobby_players enable row level security;
 
@@ -80,24 +93,13 @@ create policy "lobbies_select" on public.lobbies
   for select using (true);
 
 drop policy if exists "lobbies_insert" on public.lobbies;
-create policy "lobbies_insert" on public.lobbies
-  for insert with check (true);
-
 drop policy if exists "lobbies_update" on public.lobbies;
-create policy "lobbies_update" on public.lobbies
-  for update using (true);
-
 drop policy if exists "lobby_players_select" on public.lobby_players;
+drop policy if exists "lobby_players_insert" on public.lobby_players;
+drop policy if exists "lobby_players_delete" on public.lobby_players;
+
 create policy "lobby_players_select" on public.lobby_players
   for select using (true);
-
-drop policy if exists "lobby_players_insert" on public.lobby_players;
-create policy "lobby_players_insert" on public.lobby_players
-  for insert with check (true);
-
-drop policy if exists "lobby_players_delete" on public.lobby_players;
-create policy "lobby_players_delete" on public.lobby_players
-  for delete using (true);
 
 -- New Supabase projects do not auto-grant public tables to the Data API roles.
 grant usage on schema public to anon, authenticated, service_role;
@@ -144,8 +146,10 @@ as $$
       select p.id
       from public.lobby_players p
       where p.lobby_id = p_lobby.id
-        and p_viewer_client_id is not null
-        and p.client_id = p_viewer_client_id
+        and (
+          (p_viewer_client_id is not null and p.client_id = p_viewer_client_id)
+          or (auth.uid() is not null and p.user_id = auth.uid())
+        )
       limit 1
     ),
     'players', (
@@ -175,7 +179,7 @@ drop function if exists public.join_lobby_by_code(text, text);
 drop function if exists public.join_lobby_by_code(text, text, uuid);
 drop function if exists public.leave_lobby(uuid, uuid);
 
--- Atomic create: lobby + host player in one transaction.
+-- Atomic create: lobby + host player bound to auth.uid().
 create or replace function public.create_lobby(
   p_display_name text,
   p_max_players integer default 4,
@@ -187,12 +191,16 @@ security definer
 set search_path = public
 as $$
 declare
+  v_user_id uuid := auth.uid();
   v_name text := left(btrim(p_display_name), 24);
   v_client_id uuid := coalesce(p_client_id, gen_random_uuid());
   v_lobby public.lobbies%rowtype;
   v_code text;
   v_attempt integer;
 begin
+  if v_user_id is null then
+    raise exception 'Sign in required.' using errcode = '42501';
+  end if;
   if char_length(v_name) < 2 then
     raise exception 'displayName must be at least 2 characters.' using errcode = '22023';
   end if;
@@ -215,15 +223,14 @@ begin
     end;
   end loop;
 
-  insert into public.lobby_players (lobby_id, display_name, is_host, client_id)
-  values (v_lobby.id, v_name, true, v_client_id);
+  insert into public.lobby_players (lobby_id, display_name, is_host, client_id, user_id)
+  values (v_lobby.id, v_name, true, v_client_id, v_user_id);
 
   return public._lobby_payload(v_lobby, v_client_id);
 end;
 $$;
 
--- Atomic join: lock lobby row, enforce cap + case-insensitive name uniqueness.
--- Same client_id already in the lobby is treated as a successful rejoin.
+-- Atomic join: one seat per auth user; same user rejoin updates name/client_id.
 create or replace function public.join_lobby_by_code(
   p_code text,
   p_display_name text,
@@ -235,6 +242,7 @@ security definer
 set search_path = public
 as $$
 declare
+  v_user_id uuid := auth.uid();
   v_code text := upper(regexp_replace(btrim(p_code), '[^A-Za-z0-9]', '', 'g'));
   v_name text := left(btrim(p_display_name), 24);
   v_client_id uuid := coalesce(p_client_id, gen_random_uuid());
@@ -242,6 +250,9 @@ declare
   v_count integer;
   v_existing public.lobby_players%rowtype;
 begin
+  if v_user_id is null then
+    raise exception 'Sign in required.' using errcode = '42501';
+  end if;
   if char_length(v_code) < 4 then
     raise exception 'Lobby code is required.' using errcode = '22023';
   end if;
@@ -265,13 +276,17 @@ begin
   select * into v_existing
   from public.lobby_players
   where lobby_id = v_lobby.id
-    and client_id = v_client_id;
+    and user_id = v_user_id;
 
   if found then
     update public.lobby_players
-    set display_name = v_name
+    set display_name = v_name,
+        client_id = v_client_id
     where id = v_existing.id
-      and lower(display_name) is distinct from lower(v_name)
+      and (
+        lower(display_name) is distinct from lower(v_name)
+        or client_id is distinct from v_client_id
+      )
       and not exists (
         select 1
         from public.lobby_players other
@@ -291,7 +306,6 @@ begin
   where lobby_id = v_lobby.id;
 
   if v_count >= v_lobby.max_players then
-    -- Return an error payload instead of RAISE so the status update commits.
     update public.lobbies set status = 'full' where id = v_lobby.id;
     return jsonb_build_object(
       'error', 'Lobby is full.',
@@ -308,8 +322,8 @@ begin
     raise exception 'That display name is already in this lobby.' using errcode = 'P0001';
   end if;
 
-  insert into public.lobby_players (lobby_id, display_name, is_host, client_id)
-  values (v_lobby.id, v_name, false, v_client_id);
+  insert into public.lobby_players (lobby_id, display_name, is_host, client_id, user_id)
+  values (v_lobby.id, v_name, false, v_client_id, v_user_id);
 
   select count(*) into v_count
   from public.lobby_players
@@ -324,10 +338,10 @@ begin
 end;
 $$;
 
--- Leave lobby: remove this client, promote a new host if needed, reopen or close.
+-- Leave lobby: remove the signed-in user's seat, promote host if needed.
 create or replace function public.leave_lobby(
   p_lobby_id uuid,
-  p_client_id uuid
+  p_client_id uuid default null
 )
 returns jsonb
 language plpgsql
@@ -335,14 +349,18 @@ security definer
 set search_path = public
 as $$
 declare
+  v_user_id uuid := auth.uid();
   v_lobby public.lobbies%rowtype;
   v_player public.lobby_players%rowtype;
   v_next public.lobby_players%rowtype;
   v_count integer;
   v_was_host boolean;
 begin
-  if p_lobby_id is null or p_client_id is null then
-    raise exception 'lobbyId and clientId are required.' using errcode = '22023';
+  if v_user_id is null then
+    raise exception 'Sign in required.' using errcode = '42501';
+  end if;
+  if p_lobby_id is null then
+    raise exception 'lobbyId is required.' using errcode = '22023';
   end if;
 
   select * into v_lobby
@@ -357,7 +375,7 @@ begin
   select * into v_player
   from public.lobby_players
   where lobby_id = p_lobby_id
-    and client_id = p_client_id;
+    and user_id = v_user_id;
 
   if not found then
     return jsonb_build_object(
@@ -424,6 +442,9 @@ begin
 end;
 $$;
 
-grant execute on function public.create_lobby(text, integer, uuid) to anon, authenticated, service_role;
-grant execute on function public.join_lobby_by_code(text, text, uuid) to anon, authenticated, service_role;
-grant execute on function public.leave_lobby(uuid, uuid) to anon, authenticated, service_role;
+grant execute on function public.create_lobby(text, integer, uuid) to authenticated, service_role;
+grant execute on function public.join_lobby_by_code(text, text, uuid) to authenticated, service_role;
+grant execute on function public.leave_lobby(uuid, uuid) to authenticated, service_role;
+revoke execute on function public.create_lobby(text, integer, uuid) from anon;
+revoke execute on function public.join_lobby_by_code(text, text, uuid) from anon;
+revoke execute on function public.leave_lobby(uuid, uuid) from anon;
