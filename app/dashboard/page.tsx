@@ -67,68 +67,58 @@ function DashboardContent() {
   const [restoring, setRestoring] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
+  const restoreSession = useCallback(async () => {
+    const current = loadPlayerSession();
+    setSession(current);
+    setDisplayName(current.displayName);
+    setFormError(null);
 
-    async function restore() {
-      const current = loadPlayerSession();
-      if (cancelled) {
-        return;
-      }
-
-      setSession(current);
-      setDisplayName(current.displayName);
-
-      if (!current.lobby) {
-        setRestoring(false);
-        return;
-      }
-
-      try {
-        const lobby = await getLobby(current.lobby.code);
-        if (cancelled) {
-          return;
-        }
-
-        const membership = membershipFromLobby(lobby, current.lobby.playerId);
-        if (membership) {
-          const next = updatePlayerSession({
-            displayName: current.displayName,
-            lobby: membership,
-          });
-          setSession(next);
-          setActiveLobby(lobby);
-          setJoinCode(lobby.code);
-        } else {
-          // Lobby exists but we are no longer a member.
-          const cleared = clearLobbyMembership();
-          setSession(cleared);
-          setActiveLobby(null);
-        }
-      } catch (err) {
-        if (cancelled) {
-          return;
-        }
-        const message = err instanceof Error ? err.message : "";
-        // Only drop the saved membership when the lobby is gone — keep it on
-        // transient network/API failures so refresh can retry.
-        if (LOBBY_GONE_RE.test(message)) {
-          const cleared = clearLobbyMembership();
-          setSession(cleared);
-          setActiveLobby(null);
-        }
-      } finally {
-        if (!cancelled) {
-          setRestoring(false);
-        }
-      }
+    if (!current.lobby) {
+      setActiveLobby(null);
+      setRestoring(false);
+      return;
     }
 
-    void restore();
-    return () => {
-      cancelled = true;
-    };
+    setRestoring(true);
+    try {
+      const lobby = await getLobby(current.lobby.code);
+      const membership = membershipFromLobby(lobby, current.lobby.playerId);
+      if (membership) {
+        const next = updatePlayerSession({
+          displayName: current.displayName,
+          lobby: membership,
+        });
+        setSession(next);
+        setActiveLobby(lobby);
+        setJoinCode(lobby.code);
+      } else {
+        // Lobby exists but we are no longer a member.
+        const cleared = clearLobbyMembership();
+        setSession(cleared);
+        setActiveLobby(null);
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "";
+      // Only drop the saved membership when the lobby is gone — keep it on
+      // transient network/API failures so the player can retry or leave.
+      if (LOBBY_GONE_RE.test(message)) {
+        const cleared = clearLobbyMembership();
+        setSession(cleared);
+        setActiveLobby(null);
+      } else {
+        setFormError(
+          message ||
+            "Could not restore your lobby. Retry or leave to free your seat."
+        );
+      }
+    } finally {
+      setRestoring(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void restoreSession();
+  }, [restoreSession]);
 
   const realtime = useLobbyRealtime({
     lobbyId: activeLobby?.id ?? null,
@@ -194,9 +184,16 @@ function DashboardContent() {
     }
   }
 
+  // Saved membership without a live lobby (failed restore) — block create/join
+  // until the player retries or leaves so the old seat is not orphaned.
+  const pendingMembership = Boolean(
+    session?.lobby && !activeLobby && !restoring
+  );
+  const hasMembership = Boolean(activeLobby || session?.lobby);
+
   async function onCreate(event: FormEvent) {
     event.preventDefault();
-    if (!session) {
+    if (!session || hasMembership) {
       return;
     }
     setBusy(true);
@@ -223,7 +220,7 @@ function DashboardContent() {
 
   async function onJoin(event: FormEvent) {
     event.preventDefault();
-    if (!session) {
+    if (!session || hasMembership) {
       return;
     }
     setBusy(true);
@@ -247,13 +244,14 @@ function DashboardContent() {
   }
 
   async function onLeave() {
-    if (!(session && activeLobby)) {
+    const lobbyId = activeLobby?.id ?? session?.lobby?.id;
+    if (!(session && lobbyId)) {
       return;
     }
     setBusy(true);
     setFormError(null);
     try {
-      await leaveLobby(activeLobby.id, session.clientId);
+      await leaveLobby(lobbyId, session.clientId);
       const cleared = clearLobbyMembership();
       setSession(cleared);
       setActiveLobby(null);
@@ -317,12 +315,18 @@ function DashboardContent() {
                   LOBBY
                 </h2>
                 <p className="mt-1 text-sm text-[var(--fifa-sub)]">
-                  {activeLobby
-                    ? "You are in a lobby. Leave to create or join another."
-                    : "Create a room or enter a code."}
+                  {(() => {
+                    if (activeLobby) {
+                      return "You are in a lobby. Leave to create or join another.";
+                    }
+                    if (pendingMembership) {
+                      return `Saved seat in ${session?.lobby?.code ?? "lobby"} could not be restored.`;
+                    }
+                    return "Create a room or enter a code.";
+                  })()}
                 </p>
               </div>
-              {activeLobby ? null : (
+              {hasMembership ? null : (
                 <div className="flex overflow-hidden border border-white/15">
                   <button
                     className={`px-3 py-1.5 text-[11px] font-semibold tracking-[0.14em] uppercase ${
@@ -368,22 +372,47 @@ function DashboardContent() {
               </div>
             ) : null}
 
-            {!activeLobby && mode === "create" ? (
+            {pendingMembership ? (
+              <div className="flex flex-col gap-3">
+                <p className="text-sm text-[var(--fifa-sub)]">
+                  Retry to rejoin, or leave so your seat is freed before
+                  creating or joining another lobby.
+                </p>
+                <FifaButton
+                  disabled={busy || restoring}
+                  onClick={() => void restoreSession()}
+                  type="button"
+                  variant="solid"
+                >
+                  {restoring ? "Working…" : "Retry restore"}
+                </FifaButton>
+                <FifaButton
+                  disabled={busy || restoring}
+                  onClick={() => void onLeave()}
+                  type="button"
+                  variant="ghost"
+                >
+                  {busy ? "Working…" : "Leave saved lobby"}
+                </FifaButton>
+              </div>
+            ) : null}
+
+            {!(hasMembership || restoring) && mode === "create" ? (
               <form className="flex flex-col gap-4" onSubmit={onCreate}>
                 <p className="text-sm text-[var(--fifa-sub)]">
                   Hosts get a shareable code after the lobby opens.
                 </p>
                 <FifaButton
-                  disabled={busy || restoring || displayName.trim().length < 2}
+                  disabled={busy || displayName.trim().length < 2}
                   type="submit"
                   variant="solid"
                 >
-                  {busy || restoring ? "Working…" : "Create lobby"}
+                  {busy ? "Working…" : "Create lobby"}
                 </FifaButton>
               </form>
             ) : null}
 
-            {!activeLobby && mode === "join" ? (
+            {!(hasMembership || restoring) && mode === "join" ? (
               <form className="flex flex-col gap-4" onSubmit={onJoin}>
                 <FifaField
                   className="tracking-[0.2em] uppercase"
@@ -398,14 +427,13 @@ function DashboardContent() {
                 <FifaButton
                   disabled={
                     busy ||
-                    restoring ||
                     displayName.trim().length < 2 ||
                     joinCode.trim().length < 4
                   }
                   type="submit"
                   variant="solid"
                 >
-                  {busy || restoring ? "Working…" : "Join lobby"}
+                  {busy ? "Working…" : "Join lobby"}
                 </FifaButton>
               </form>
             ) : null}
