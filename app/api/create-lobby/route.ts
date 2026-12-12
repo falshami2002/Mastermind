@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { normalizeDisplayName } from "@/lib/lobbies";
+import { isUuid } from "@/lib/player-session";
 import {
   isSupabaseConfigured,
   supabaseConfigErrorMessage,
@@ -13,6 +14,7 @@ export const runtime = "nodejs";
 type CreateLobbyBody = {
   displayName?: string;
   maxPlayers?: number;
+  clientId?: string;
 };
 
 export async function POST(request: Request) {
@@ -46,11 +48,20 @@ export async function POST(request: Request) {
     );
   }
 
+  const clientId = body.clientId?.trim() ?? "";
+  if (!isUuid(clientId)) {
+    return NextResponse.json(
+      { error: "clientId must be a valid UUID." },
+      { status: 400 }
+    );
+  }
+
   try {
     const supabase = createServerSupabaseClient();
     const { data, error } = await supabase.rpc("create_lobby", {
       p_display_name: displayName,
       p_max_players: maxPlayers,
+      p_client_id: clientId,
     });
 
     if (error) {

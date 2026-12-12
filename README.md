@@ -18,7 +18,7 @@ cp .env.example .env.local
 
 2. Create a free [Supabase](https://supabase.com) project.
 
-3. In the Supabase SQL editor, run `supabase/schema.sql` (creates tables, grants, Realtime replica identity, and atomic create/join RPCs).
+3. In the Supabase SQL editor, run `supabase/schema.sql` (creates tables, grants, Realtime replica identity, and atomic create/join/leave RPCs). Re-run after pulls that change the schema.
 
 4. Paste Project Settings → API values into `.env.local`:
 
@@ -33,10 +33,11 @@ npm install
 npm run dev
 ```
 
-Open `/dashboard` to create or join a lobby. Without env vars, API routes return `503` with a clear configuration message.
+Open `/dashboard` to create or join a lobby. The browser keeps a local player session (`clientId` + display name + current lobby) so refresh restores membership. Without env vars, API routes return `503` with a clear configuration message.
 
 ## API
 
-- `POST /api/create-lobby` `{ "displayName": "Firas", "maxPlayers": 4 }`
-- `POST /api/join-lobby` `{ "code": "ABC123", "displayName": "Alex" }`
+- `POST /api/create-lobby` `{ "displayName": "Firas", "clientId": "<uuid>", "maxPlayers": 4 }`
+- `POST /api/join-lobby` `{ "code": "ABC123", "displayName": "Alex", "clientId": "<uuid>" }`
+- `POST /api/leave-lobby` `{ "lobbyId": "<uuid>", "clientId": "<uuid>" }`
 - `GET /api/lobby/:code`

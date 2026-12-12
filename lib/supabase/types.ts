@@ -15,10 +15,16 @@ export type LobbyPlayer = {
   display_name: string;
   is_host: boolean;
   joined_at: string;
+  client_id: string | null;
 };
 
 export type LobbyWithPlayers = Lobby & {
   players: LobbyPlayer[];
+};
+
+export type LeaveLobbyResult = {
+  left: boolean;
+  lobby: LobbyWithPlayers | null;
 };
 
 export type Database = {
@@ -52,6 +58,7 @@ export type Database = {
           display_name: string;
           is_host?: boolean;
           joined_at?: string;
+          client_id?: string | null;
         };
         Update: {
           id?: string;
@@ -59,6 +66,7 @@ export type Database = {
           display_name?: string;
           is_host?: boolean;
           joined_at?: string;
+          client_id?: string | null;
         };
         Relationships: [
           {
@@ -77,6 +85,7 @@ export type Database = {
         Args: {
           p_display_name: string;
           p_max_players?: number;
+          p_client_id?: string;
         };
         Returns: LobbyWithPlayers;
       };
@@ -84,8 +93,16 @@ export type Database = {
         Args: {
           p_code: string;
           p_display_name: string;
+          p_client_id?: string;
         };
         Returns: LobbyWithPlayers;
+      };
+      leave_lobby: {
+        Args: {
+          p_lobby_id: string;
+          p_client_id: string;
+        };
+        Returns: LeaveLobbyResult;
       };
     };
     Enums: Record<string, never>;

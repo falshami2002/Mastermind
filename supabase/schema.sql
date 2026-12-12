@@ -1,5 +1,6 @@
 -- Run this in the Supabase SQL editor after creating a project.
--- Enables lobby create/join + Realtime player list updates.
+-- Enables lobby create/join/leave + Realtime player list updates.
+-- Safe to re-run: uses IF NOT EXISTS / CREATE OR REPLACE / drop-then-create RPCs.
 
 create extension if not exists "pgcrypto";
 
@@ -22,12 +23,20 @@ create table if not exists public.lobby_players (
   joined_at timestamptz not null default now()
 );
 
+-- Stable browser identity for session restore + leave.
+alter table public.lobby_players
+  add column if not exists client_id uuid;
+
 -- Prefer case-insensitive uniqueness over exact-case unique(lobby_id, display_name).
 alter table public.lobby_players
   drop constraint if exists lobby_players_lobby_id_display_name_key;
 
 create unique index if not exists lobby_players_lobby_id_lower_name_idx
   on public.lobby_players (lobby_id, lower(display_name));
+
+create unique index if not exists lobby_players_lobby_id_client_id_idx
+  on public.lobby_players (lobby_id, client_id)
+  where client_id is not null;
 
 create index if not exists lobby_players_lobby_id_idx
   on public.lobby_players (lobby_id);
@@ -101,10 +110,37 @@ begin
 end;
 $$;
 
+create or replace function public._lobby_payload(p_lobby public.lobbies)
+returns jsonb
+language sql
+stable
+as $$
+  select jsonb_build_object(
+    'id', p_lobby.id,
+    'code', p_lobby.code,
+    'host_name', p_lobby.host_name,
+    'status', p_lobby.status,
+    'max_players', p_lobby.max_players,
+    'created_at', p_lobby.created_at,
+    'players', (
+      select coalesce(jsonb_agg(to_jsonb(p) order by p.joined_at), '[]'::jsonb)
+      from public.lobby_players p
+      where p.lobby_id = p_lobby.id
+    )
+  );
+$$;
+
+drop function if exists public.create_lobby(text, integer);
+drop function if exists public.create_lobby(text, integer, uuid);
+drop function if exists public.join_lobby_by_code(text, text);
+drop function if exists public.join_lobby_by_code(text, text, uuid);
+drop function if exists public.leave_lobby(uuid, uuid);
+
 -- Atomic create: lobby + host player in one transaction.
 create or replace function public.create_lobby(
   p_display_name text,
-  p_max_players integer default 4
+  p_max_players integer default 4,
+  p_client_id uuid default null
 )
 returns jsonb
 language plpgsql
@@ -113,6 +149,7 @@ set search_path = public
 as $$
 declare
   v_name text := left(btrim(p_display_name), 24);
+  v_client_id uuid := coalesce(p_client_id, gen_random_uuid());
   v_lobby public.lobbies%rowtype;
   v_code text;
   v_attempt integer;
@@ -139,29 +176,19 @@ begin
     end;
   end loop;
 
-  insert into public.lobby_players (lobby_id, display_name, is_host)
-  values (v_lobby.id, v_name, true);
+  insert into public.lobby_players (lobby_id, display_name, is_host, client_id)
+  values (v_lobby.id, v_name, true, v_client_id);
 
-  return jsonb_build_object(
-    'id', v_lobby.id,
-    'code', v_lobby.code,
-    'host_name', v_lobby.host_name,
-    'status', v_lobby.status,
-    'max_players', v_lobby.max_players,
-    'created_at', v_lobby.created_at,
-    'players', (
-      select coalesce(jsonb_agg(to_jsonb(p) order by p.joined_at), '[]'::jsonb)
-      from public.lobby_players p
-      where p.lobby_id = v_lobby.id
-    )
-  );
+  return public._lobby_payload(v_lobby);
 end;
 $$;
 
 -- Atomic join: lock lobby row, enforce cap + case-insensitive name uniqueness.
+-- Same client_id already in the lobby is treated as a successful rejoin.
 create or replace function public.join_lobby_by_code(
   p_code text,
-  p_display_name text
+  p_display_name text,
+  p_client_id uuid default null
 )
 returns jsonb
 language plpgsql
@@ -171,8 +198,10 @@ as $$
 declare
   v_code text := upper(regexp_replace(btrim(p_code), '[^A-Za-z0-9]', '', 'g'));
   v_name text := left(btrim(p_display_name), 24);
+  v_client_id uuid := coalesce(p_client_id, gen_random_uuid());
   v_lobby public.lobbies%rowtype;
   v_count integer;
+  v_existing public.lobby_players%rowtype;
 begin
   if char_length(v_code) < 4 then
     raise exception 'Lobby code is required.' using errcode = '22023';
@@ -188,6 +217,30 @@ begin
 
   if not found then
     raise exception 'Lobby not found.' using errcode = 'P0002';
+  end if;
+
+  if v_lobby.status = 'closed' then
+    raise exception 'Lobby is closed and cannot be joined.' using errcode = 'P0001';
+  end if;
+
+  select * into v_existing
+  from public.lobby_players
+  where lobby_id = v_lobby.id
+    and client_id = v_client_id;
+
+  if found then
+    update public.lobby_players
+    set display_name = v_name
+    where id = v_existing.id
+      and lower(display_name) is distinct from lower(v_name)
+      and not exists (
+        select 1
+        from public.lobby_players other
+        where other.lobby_id = v_lobby.id
+          and other.id <> v_existing.id
+          and lower(other.display_name) = lower(v_name)
+      );
+    return public._lobby_payload(v_lobby);
   end if;
 
   if v_lobby.status is distinct from 'open' then
@@ -216,8 +269,8 @@ begin
     raise exception 'That display name is already in this lobby.' using errcode = 'P0001';
   end if;
 
-  insert into public.lobby_players (lobby_id, display_name, is_host)
-  values (v_lobby.id, v_name, false);
+  insert into public.lobby_players (lobby_id, display_name, is_host, client_id)
+  values (v_lobby.id, v_name, false, v_client_id);
 
   select count(*) into v_count
   from public.lobby_players
@@ -228,21 +281,110 @@ begin
     v_lobby.status := 'full';
   end if;
 
+  return public._lobby_payload(v_lobby);
+end;
+$$;
+
+-- Leave lobby: remove this client, promote a new host if needed, reopen or close.
+create or replace function public.leave_lobby(
+  p_lobby_id uuid,
+  p_client_id uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_lobby public.lobbies%rowtype;
+  v_player public.lobby_players%rowtype;
+  v_next public.lobby_players%rowtype;
+  v_count integer;
+  v_was_host boolean;
+begin
+  if p_lobby_id is null or p_client_id is null then
+    raise exception 'lobbyId and clientId are required.' using errcode = '22023';
+  end if;
+
+  select * into v_lobby
+  from public.lobbies
+  where id = p_lobby_id
+  for update;
+
+  if not found then
+    raise exception 'Lobby not found.' using errcode = 'P0002';
+  end if;
+
+  select * into v_player
+  from public.lobby_players
+  where lobby_id = p_lobby_id
+    and client_id = p_client_id;
+
+  if not found then
+    return jsonb_build_object(
+      'left', true,
+      'lobby', null
+    );
+  end if;
+
+  v_was_host := v_player.is_host;
+
+  delete from public.lobby_players
+  where id = v_player.id;
+
+  select count(*) into v_count
+  from public.lobby_players
+  where lobby_id = p_lobby_id;
+
+  if v_count = 0 then
+    update public.lobbies
+    set status = 'closed'
+    where id = p_lobby_id
+    returning * into v_lobby;
+
+    return jsonb_build_object(
+      'left', true,
+      'lobby', null
+    );
+  end if;
+
+  if v_was_host then
+    select * into v_next
+    from public.lobby_players
+    where lobby_id = p_lobby_id
+    order by joined_at asc
+    limit 1;
+
+    update public.lobby_players
+    set is_host = false
+    where lobby_id = p_lobby_id;
+
+    update public.lobby_players
+    set is_host = true
+    where id = v_next.id;
+
+    update public.lobbies
+    set host_name = v_next.display_name
+    where id = p_lobby_id
+    returning * into v_lobby;
+  else
+    select * into v_lobby from public.lobbies where id = p_lobby_id;
+  end if;
+
+  if v_lobby.status = 'full' and v_count < v_lobby.max_players then
+    update public.lobbies
+    set status = 'open'
+    where id = p_lobby_id
+    returning * into v_lobby;
+  end if;
+
   return jsonb_build_object(
-    'id', v_lobby.id,
-    'code', v_lobby.code,
-    'host_name', v_lobby.host_name,
-    'status', v_lobby.status,
-    'max_players', v_lobby.max_players,
-    'created_at', v_lobby.created_at,
-    'players', (
-      select coalesce(jsonb_agg(to_jsonb(p) order by p.joined_at), '[]'::jsonb)
-      from public.lobby_players p
-      where p.lobby_id = v_lobby.id
-    )
+    'left', true,
+    'lobby', public._lobby_payload(v_lobby)
   );
 end;
 $$;
 
-grant execute on function public.create_lobby(text, integer) to anon, authenticated, service_role;
-grant execute on function public.join_lobby_by_code(text, text) to anon, authenticated, service_role;
+grant execute on function public.create_lobby(text, integer, uuid) to anon, authenticated, service_role;
+grant execute on function public.join_lobby_by_code(text, text, uuid) to anon, authenticated, service_role;
+grant execute on function public.leave_lobby(uuid, uuid) to anon, authenticated, service_role;
