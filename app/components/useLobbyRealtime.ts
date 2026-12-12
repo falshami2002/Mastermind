@@ -2,6 +2,7 @@
 
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PUBLIC_PLAYER_COLUMNS } from "@/lib/lobbies";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import type { LobbyPlayer, LobbyWithPlayers } from "@/lib/supabase/types";
@@ -38,6 +39,8 @@ export function useLobbyRealtime({
     if (!(enabled && lobbyId)) {
       refreshRef.current = async () => {};
       setIsConnected(false);
+      setLobby(null);
+      setPlayers([]);
       return;
     }
 
@@ -81,7 +84,7 @@ export function useLobbyRealtime({
 
         const { data: playerRows, error: playersError } = await supabase
           .from("lobby_players")
-          .select("*")
+          .select(PUBLIC_PLAYER_COLUMNS)
           .eq("lobby_id", subscribedLobbyId)
           .order("joined_at", { ascending: true });
 
@@ -95,7 +98,10 @@ export function useLobbyRealtime({
 
         const next: LobbyWithPlayers = {
           ...lobbyRow,
-          players: playerRows ?? [],
+          players: (playerRows ?? []).map((player) => ({
+            ...player,
+            client_id: null,
+          })),
         };
         setLobby(next);
         setPlayers(next.players);

@@ -2,17 +2,33 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { FormEvent } from "react";
-import { Suspense, useCallback, useMemo, useState } from "react";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { FifaButton } from "@/app/components/fifa/FifaButton";
 import { FifaField } from "@/app/components/fifa/FifaField";
 import { FifaShell } from "@/app/components/fifa/FifaShell";
 import { Panel } from "@/app/components/fifa/Panel";
 import { useLobbyRealtime } from "@/app/components/useLobbyRealtime";
 import { FIFA_COLORS } from "@/app/theme/fifa";
-import { createLobby, joinLobby } from "@/lib/lobby-api";
+import { createLobby, getLobby, joinLobby, leaveLobby } from "@/lib/lobby-api";
+import type { PlayerSession } from "@/lib/player-session";
+import {
+  clearLobbyMembership,
+  loadPlayerSession,
+  membershipFromLobby,
+  updatePlayerSession,
+} from "@/lib/player-session";
 import type { LobbyWithPlayers } from "@/lib/supabase/types";
 
 type Mode = "create" | "join";
+
+const LOBBY_GONE_RE = /not found|404/iu;
 
 export default function DashboardPage() {
   return (
@@ -50,38 +66,180 @@ function DashboardContent() {
     [pathname, router, searchParams]
   );
 
+  const [session, setSession] = useState<PlayerSession | null>(null);
   const [displayName, setDisplayName] = useState("");
   const [joinCode, setJoinCode] = useState("");
   const [activeLobby, setActiveLobby] = useState<LobbyWithPlayers | null>(null);
   const [busy, setBusy] = useState(false);
+  const [restoring, setRestoring] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
+  // Bumped on each restore start and on leave so stale getLobby results are ignored.
+  const restoreGenerationRef = useRef(0);
 
-  const {
-    lobby,
-    players,
-    isConnected,
-    error: realtimeError,
-  } = useLobbyRealtime({
+  const restoreSession = useCallback(async () => {
+    const generation = ++restoreGenerationRef.current;
+    const current = loadPlayerSession();
+    if (generation !== restoreGenerationRef.current) {
+      return;
+    }
+
+    setSession(current);
+    setDisplayName(current.displayName);
+    setFormError(null);
+
+    if (!current.lobby) {
+      setActiveLobby(null);
+      setRestoring(false);
+      return;
+    }
+
+    setRestoring(true);
+    try {
+      const lobby = await getLobby(current.lobby.code);
+      if (generation !== restoreGenerationRef.current) {
+        return;
+      }
+
+      const membership = membershipFromLobby(lobby, current.lobby.playerId);
+      // Re-check before any session write — leave may have invalidated us.
+      if (generation !== restoreGenerationRef.current) {
+        return;
+      }
+      if (membership) {
+        const next = updatePlayerSession({
+          displayName: current.displayName,
+          lobby: membership,
+        });
+        setSession(next);
+        setActiveLobby(lobby);
+        setJoinCode(lobby.code);
+      } else {
+        // Lobby exists but we are no longer a member.
+        const cleared = clearLobbyMembership();
+        setSession(cleared);
+        setActiveLobby(null);
+      }
+    } catch (err) {
+      if (generation !== restoreGenerationRef.current) {
+        return;
+      }
+      const message = err instanceof Error ? err.message : "";
+      // Only drop the saved membership when the lobby is gone — keep it on
+      // transient network/API failures so the player can retry or leave.
+      if (LOBBY_GONE_RE.test(message)) {
+        if (generation !== restoreGenerationRef.current) {
+          return;
+        }
+        const cleared = clearLobbyMembership();
+        setSession(cleared);
+        setActiveLobby(null);
+      } else {
+        setFormError(
+          message ||
+            "Could not restore your lobby. Retry or leave to free your seat."
+        );
+      }
+    } finally {
+      if (generation === restoreGenerationRef.current) {
+        setRestoring(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    void restoreSession();
+    return () => {
+      restoreGenerationRef.current += 1;
+    };
+  }, [restoreSession]);
+
+  const realtime = useLobbyRealtime({
     lobbyId: activeLobby?.id ?? null,
     enabled: Boolean(activeLobby?.id),
     initialLobby: activeLobby,
   });
+  const { lobby, players, error: realtimeError } = realtime;
+  const realtimeLive = realtime.isConnected;
 
-  const shownLobby = lobby ?? activeLobby;
+  // Only show roster while we still claim an active membership — avoids
+  // rebinding to a stale Realtime snapshot after leave.
+  const shownLobby = activeLobby ? (lobby ?? activeLobby) : null;
+  const roster = players.length ? players : (shownLobby?.players ?? []);
+
+  const you = useMemo(() => {
+    if (!(session?.lobby && shownLobby)) {
+      return null;
+    }
+    return (
+      roster.find((player) => player.id === session.lobby?.playerId) ?? null
+    );
+  }, [roster, session, shownLobby]);
+
+  useEffect(() => {
+    if (!(session?.lobby && shownLobby && activeLobby)) {
+      return;
+    }
+    if (shownLobby.status === "closed") {
+      const cleared = clearLobbyMembership();
+      setSession(cleared);
+      setActiveLobby(null);
+      return;
+    }
+
+    const membership = membershipFromLobby(shownLobby, session.lobby.playerId);
+    if (!membership) {
+      const cleared = clearLobbyMembership();
+      setSession(cleared);
+      setActiveLobby(null);
+      return;
+    }
+
+    if (
+      session.lobby.playerId !== membership.playerId ||
+      session.lobby.isHost !== membership.isHost ||
+      session.lobby.code !== membership.code
+    ) {
+      setSession(updatePlayerSession({ lobby: membership }));
+    }
+  }, [activeLobby, session, shownLobby]);
+
   const playerCountLabel = useMemo(() => {
     if (!shownLobby) {
       return "";
     }
-    const count = players.length || shownLobby.players.length;
-    return `${count}/${shownLobby.max_players}`;
-  }, [players.length, shownLobby]);
+    return `${roster.length}/${shownLobby.max_players}`;
+  }, [roster.length, shownLobby]);
+
+  function persistName(name: string) {
+    setDisplayName(name);
+    if (session) {
+      setSession(updatePlayerSession({ displayName: name }));
+    }
+  }
+
+  // Saved membership without a live lobby (failed restore) — block create/join
+  // until the player retries or leaves so the old seat is not orphaned.
+  const pendingMembership = Boolean(
+    session?.lobby && !activeLobby && !restoring
+  );
+  const hasMembership = Boolean(activeLobby || session?.lobby);
 
   async function onCreate(event: FormEvent) {
     event.preventDefault();
+    if (!session || hasMembership) {
+      return;
+    }
     setBusy(true);
     setFormError(null);
     try {
-      const next = await createLobby(displayName);
+      const next = await createLobby(displayName, session.clientId);
+      const membership = membershipFromLobby(next, next.your_player_id);
+      if (!membership) {
+        throw new Error(
+          "Created lobby but could not identify your player row."
+        );
+      }
+      setSession(updatePlayerSession({ displayName, lobby: membership }));
       setActiveLobby(next);
       setJoinCode(next.code);
     } catch (err) {
@@ -95,14 +253,47 @@ function DashboardContent() {
 
   async function onJoin(event: FormEvent) {
     event.preventDefault();
+    if (!session || hasMembership) {
+      return;
+    }
     setBusy(true);
     setFormError(null);
     try {
-      const next = await joinLobby(joinCode, displayName);
+      const next = await joinLobby(joinCode, displayName, session.clientId);
+      const membership = membershipFromLobby(next, next.your_player_id);
+      if (!membership) {
+        throw new Error("Joined lobby but could not identify your player row.");
+      }
+      setSession(updatePlayerSession({ displayName, lobby: membership }));
       setActiveLobby(next);
+      setJoinCode(next.code);
     } catch (err) {
       setFormError(
         err instanceof Error ? err.message : "Could not join lobby."
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onLeave() {
+    const lobbyId = activeLobby?.id ?? session?.lobby?.id;
+    if (!(session && lobbyId)) {
+      return;
+    }
+    // Invalidate any in-flight restore before clearing membership.
+    restoreGenerationRef.current += 1;
+    setRestoring(false);
+    setBusy(true);
+    setFormError(null);
+    try {
+      await leaveLobby(lobbyId, session.clientId);
+      const cleared = clearLobbyMembership();
+      setSession(cleared);
+      setActiveLobby(null);
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : "Could not leave lobby."
       );
     } finally {
       setBusy(false);
@@ -119,8 +310,8 @@ function DashboardContent() {
           HEAD TO HEAD
         </h1>
         <p className="mt-2 max-w-xl text-sm text-[var(--fifa-sub)]">
-          Set your name, create or join a lobby, then wait for the squad to
-          fill.
+          Your name and client id stick across refresh. Leave when you are done
+          so the squad can reopen.
         </p>
       </header>
 
@@ -132,17 +323,23 @@ function DashboardContent() {
                 PLAYER
               </h2>
               <p className="mt-1 text-sm text-[var(--fifa-sub)]">
-                This name shows up in the live lobby list.
+                Saved locally so refresh keeps you in the lobby.
               </p>
             </div>
             <FifaField
               autoComplete="nickname"
+              disabled={Boolean(activeLobby) || restoring}
               label="Display name"
               maxLength={24}
-              onChange={(event) => setDisplayName(event.target.value)}
+              onChange={(event) => persistName(event.target.value)}
               placeholder="e.g. Firas"
               value={displayName}
             />
+            {session ? (
+              <p className="text-[11px] tracking-[0.14em] break-all text-white/35 uppercase">
+                Session {session.clientId.slice(0, 8)}
+              </p>
+            ) : null}
           </div>
         </Panel>
 
@@ -154,36 +351,89 @@ function DashboardContent() {
                   LOBBY
                 </h2>
                 <p className="mt-1 text-sm text-[var(--fifa-sub)]">
-                  Create a room or enter a code.
+                  {(() => {
+                    if (activeLobby) {
+                      return "You are in a lobby. Leave to create or join another.";
+                    }
+                    if (pendingMembership) {
+                      return `Saved seat in ${session?.lobby?.code ?? "lobby"} could not be restored.`;
+                    }
+                    return "Create a room or enter a code.";
+                  })()}
                 </p>
               </div>
-              <div className="flex overflow-hidden border border-white/15">
-                <button
-                  className={`px-3 py-1.5 text-[11px] font-semibold tracking-[0.14em] uppercase ${
-                    mode === "create"
-                      ? "bg-[var(--fifa-gold-1)] text-black"
-                      : "bg-black/30 text-white/70 hover:text-white"
-                  }`}
-                  onClick={() => setMode("create")}
-                  type="button"
-                >
-                  Create
-                </button>
-                <button
-                  className={`px-3 py-1.5 text-[11px] font-semibold tracking-[0.14em] uppercase ${
-                    mode === "join"
-                      ? "bg-[var(--fifa-gold-1)] text-black"
-                      : "bg-black/30 text-white/70 hover:text-white"
-                  }`}
-                  onClick={() => setMode("join")}
-                  type="button"
-                >
-                  Join
-                </button>
-              </div>
+              {hasMembership ? null : (
+                <div className="flex overflow-hidden border border-white/15">
+                  <button
+                    className={`px-3 py-1.5 text-[11px] font-semibold tracking-[0.14em] uppercase ${
+                      mode === "create"
+                        ? "bg-[var(--fifa-gold-1)] text-black"
+                        : "bg-black/30 text-white/70 hover:text-white"
+                    }`}
+                    onClick={() => setMode("create")}
+                    type="button"
+                  >
+                    Create
+                  </button>
+                  <button
+                    className={`px-3 py-1.5 text-[11px] font-semibold tracking-[0.14em] uppercase ${
+                      mode === "join"
+                        ? "bg-[var(--fifa-gold-1)] text-black"
+                        : "bg-black/30 text-white/70 hover:text-white"
+                    }`}
+                    onClick={() => setMode("join")}
+                    type="button"
+                  >
+                    Join
+                  </button>
+                </div>
+              )}
             </div>
 
-            {mode === "create" ? (
+            {activeLobby ? (
+              <div className="flex flex-col gap-3">
+                <p className="text-sm text-[var(--fifa-sub)]">
+                  {you?.is_host
+                    ? "You are host. Leaving promotes the next player, or closes an empty room."
+                    : "Leave anytime. The host stays unless the room empties."}
+                </p>
+                <FifaButton
+                  disabled={busy || restoring}
+                  onClick={() => void onLeave()}
+                  type="button"
+                  variant="ghost"
+                >
+                  {busy ? "Working…" : "Leave lobby"}
+                </FifaButton>
+              </div>
+            ) : null}
+
+            {pendingMembership ? (
+              <div className="flex flex-col gap-3">
+                <p className="text-sm text-[var(--fifa-sub)]">
+                  Retry to rejoin, or leave so your seat is freed before
+                  creating or joining another lobby.
+                </p>
+                <FifaButton
+                  disabled={busy || restoring}
+                  onClick={() => void restoreSession()}
+                  type="button"
+                  variant="solid"
+                >
+                  {restoring ? "Working…" : "Retry restore"}
+                </FifaButton>
+                <FifaButton
+                  disabled={busy || restoring}
+                  onClick={() => void onLeave()}
+                  type="button"
+                  variant="ghost"
+                >
+                  {busy ? "Working…" : "Leave saved lobby"}
+                </FifaButton>
+              </div>
+            ) : null}
+
+            {!(hasMembership || restoring) && mode === "create" ? (
               <form className="flex flex-col gap-4" onSubmit={onCreate}>
                 <p className="text-sm text-[var(--fifa-sub)]">
                   Hosts get a shareable code after the lobby opens.
@@ -196,7 +446,9 @@ function DashboardContent() {
                   {busy ? "Working…" : "Create lobby"}
                 </FifaButton>
               </form>
-            ) : (
+            ) : null}
+
+            {!(hasMembership || restoring) && mode === "join" ? (
               <form className="flex flex-col gap-4" onSubmit={onJoin}>
                 <FifaField
                   className="tracking-[0.2em] uppercase"
@@ -220,7 +472,7 @@ function DashboardContent() {
                   {busy ? "Working…" : "Join lobby"}
                 </FifaButton>
               </form>
-            )}
+            ) : null}
 
             {formError ? (
               <p className="text-sm" style={{ color: FIFA_COLORS.danger }}>
@@ -245,13 +497,13 @@ function DashboardContent() {
                 <span
                   className="border px-2 py-1 text-[11px] tracking-[0.16em] uppercase"
                   style={{
-                    color: isConnected ? FIFA_COLORS.success : FIFA_COLORS.sub,
-                    borderColor: isConnected
+                    color: realtimeLive ? FIFA_COLORS.success : FIFA_COLORS.sub,
+                    borderColor: realtimeLive
                       ? "rgba(91,211,154,0.45)"
                       : "rgba(255,255,255,0.15)",
                   }}
                 >
-                  {isConnected ? "Live" : "Idle"}
+                  {realtimeLive ? "Live" : "Idle"}
                 </span>
               ) : null}
             </div>
@@ -271,14 +523,22 @@ function DashboardContent() {
                 </div>
 
                 <ul className="mt-1 flex flex-col gap-2">
-                  {(players.length ? players : shownLobby.players).map(
-                    (player) => (
+                  {roster.map((player) => {
+                    const isYou = Boolean(
+                      session?.lobby && player.id === session.lobby.playerId
+                    );
+                    return (
                       <li
                         className="flex items-center justify-between gap-3 border border-white/10 bg-black/25 px-3 py-2"
                         key={player.id}
                       >
                         <span className="font-semibold text-white">
                           {player.display_name}
+                          {isYou ? (
+                            <span className="ml-2 text-[10px] tracking-[0.16em] text-[var(--fifa-gold-1)] uppercase">
+                              You
+                            </span>
+                          ) : null}
                         </span>
                         {player.is_host ? (
                           <span className="bg-[var(--fifa-gold-1)] px-2 py-0.5 text-[10px] tracking-[0.16em] text-black uppercase">
@@ -286,8 +546,8 @@ function DashboardContent() {
                           </span>
                         ) : null}
                       </li>
-                    )
-                  )}
+                    );
+                  })}
                 </ul>
               </>
             ) : (

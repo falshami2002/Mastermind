@@ -8,6 +8,10 @@ import type {
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
+/** Public player columns — never select client_id for browser/API payloads. */
+export const PUBLIC_PLAYER_COLUMNS =
+  "id, lobby_id, display_name, is_host, joined_at" as const;
+
 export function normalizeDisplayName(name: string): string {
   return name.trim().replace(/\s+/gu, " ").slice(0, 24);
 }
@@ -47,7 +51,7 @@ export async function fetchLobbyWithPlayers(
 
   const { data: players, error: playersError } = await supabase
     .from("lobby_players")
-    .select("*")
+    .select(PUBLIC_PLAYER_COLUMNS)
     .eq("lobby_id", lobbyId)
     .order("joined_at", { ascending: true });
 
@@ -57,7 +61,12 @@ export async function fetchLobbyWithPlayers(
 
   return {
     ...(lobby as Lobby),
-    players: (players ?? []) as LobbyPlayer[],
+    players: ((players ?? []) as Omit<LobbyPlayer, "client_id">[]).map(
+      (player) => ({
+        ...player,
+        client_id: null,
+      })
+    ),
   };
 }
 
