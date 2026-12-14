@@ -9,7 +9,7 @@ import {
 } from "@/lib/mode-votes";
 
 const COMPLETE_RE = /complete/iu;
-const SUDDEN_DEATH_RE = /sudden death/iu;
+const SUDDEN_DEATH_RE = /sudden death.*scores/iu;
 
 const players = [
   { id: "p-host", joined_at: "2026-01-01T00:00:00.000Z" },

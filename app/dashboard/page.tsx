@@ -795,7 +795,7 @@ function DashboardContent() {
         <p className="mt-2 max-w-xl text-sm text-[var(--fifa-sub)]">
           Find a match in the shared queue, or invite a friend and pick any
           modes for your series. Queue games: each of you votes one mode. A
-          points tie goes to one sudden-death Buzzer question.
+          points tie goes to sudden-death Buzzer until someone scores.
         </p>
         <p className="mt-3 text-xs tracking-[0.14em] uppercase">
           <Link
@@ -1165,8 +1165,8 @@ function DashboardContent() {
                     ) : (
                       <p className="text-xs text-white/55">
                         {isPlaylistLobby
-                          ? "Pick any modes to include. You play them in order. A points tie → one sudden-death Buzzer question."
-                          : "Each player votes for one mode. You play both in join order. A points tie → one sudden-death Buzzer question."}
+                          ? "Pick any modes to include. You play them in order. A points tie → sudden-death Buzzer until someone scores."
+                          : "Each player votes for one mode. You play both in join order. A points tie → sudden-death Buzzer until someone scores."}
                       </p>
                     )}
 

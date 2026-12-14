@@ -4,7 +4,7 @@
 -- Flow:
 --   Find match → votes style → each player votes one mode → play those two.
 --   Play a friend → playlist style → pick any number of modes → play in order.
--- If series points tie, one sudden-death Buzzer question.
+-- If series points tie, sudden-death Buzzer rounds until someone scores.
 
 -- ---------------------------------------------------------------------------
 -- Lobby columns for mode voting / two-mode series
@@ -43,7 +43,7 @@ comment on column public.lobbies.series_index is
 comment on column public.lobbies.series_scores is
   'Cumulative points by lobby_player.id across the current series.';
 comment on column public.lobbies.needs_sudden_death is
-  'True when the series modes tied on points — play one Buzzer question.';
+  'True while series points are tied — play Buzzer sudden death until someone scores.';
 comment on column public.lobbies.series_style is
   'votes = Find match dual votes; playlist = Play a friend multi-mode pick.';
 
@@ -456,10 +456,10 @@ begin
     v_scores := v_scores || jsonb_build_object(v_key, v_prev + coalesce(r.score, 0));
   end loop;
 
-  -- Sudden death only after the last regular mode. After a SD match
-  -- (series_index > queue length), clear the flag even on a 0–0.
+  -- After the regular series (and any sudden-death rounds), keep SD going
+  -- while cumulative points are still tied (e.g. unanswered 0–0 Buzzer).
   if coalesce(array_length(v_lobby.queued_modes, 1), 0) >= 1
-     and coalesce(v_lobby.series_index, 0) = coalesce(array_length(v_lobby.queued_modes, 1), 0)
+     and coalesce(v_lobby.series_index, 0) >= coalesce(array_length(v_lobby.queued_modes, 1), 0)
   then
     select id into v_a
     from public.lobby_players

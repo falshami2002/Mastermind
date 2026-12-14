@@ -97,7 +97,7 @@ export function seriesLabel(input: {
 }): string | null {
   const { queuedModes, seriesIndex, needsSuddenDeath = false } = input;
   if (needsSuddenDeath) {
-    return "Series tied — sudden death: one Buzzer question.";
+    return "Series tied — sudden death Buzzer until someone scores.";
   }
   const modes = parseSeriesModes(queuedModes);
   if (!modes.length) {

@@ -15,7 +15,7 @@ export type Lobby = {
   series_index?: number;
   /** Cumulative series points by lobby_player.id */
   series_scores?: Record<string, number>;
-  /** Tied after both modes — one Buzzer question decides it */
+  /** Tied on points — keep Buzzer sudden death until someone scores */
   needs_sudden_death?: boolean;
   /** votes = Find match dual pick; playlist = friend multi-mode series */
   series_style?: "votes" | "playlist";
