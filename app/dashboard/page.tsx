@@ -381,7 +381,11 @@ function DashboardContent() {
     const generation = queueStatusGenerationRef.current;
     try {
       const status = await getMatchmakingStatus();
-      // A matched lobby always wins — even if cancel bumped generation mid-flight.
+      // Drop results from before Find match / cancel / leave bumped generation.
+      // Cancel reconciles its own fresh status read after that bump.
+      if (generation !== queueStatusGenerationRef.current) {
+        return;
+      }
       if (status.lobby) {
         const membership = membershipFromLobby(
           status.lobby,
@@ -400,10 +404,6 @@ function DashboardContent() {
         setActiveLobby(status.lobby);
         setQueueWaiting(false);
         setJoinCode(status.lobby.code);
-        return;
-      }
-      // Ignore stale waiting:false from before Find match / cancel started.
-      if (generation !== queueStatusGenerationRef.current) {
         return;
       }
       // Status is read under the same queue lock as enqueue, so waiting:false
@@ -606,10 +606,10 @@ function DashboardContent() {
         setQueueWaiting(false);
       }
       // If we matched while canceling the queue, leave that lobby too.
-      let leaveId = lobbyId;
+      let leaveId = lobbyId ?? undefined;
       if (!leaveId) {
         const seated = await getMyActiveLobby();
-        leaveId = seated?.id ?? null;
+        leaveId = seated?.id;
       }
       if (leaveId) {
         await leaveLobby(leaveId, session.clientId);
@@ -695,17 +695,21 @@ function DashboardContent() {
     if (!signedIn || busy) {
       return;
     }
-    // Invalidate stale waiting:true; lobby results from refresh still apply.
+    // Invalidate in-flight refreshes; this handler reconciles with a fresh status.
     queueStatusGenerationRef.current += 1;
     setBusy(true);
     setFormError(null);
     try {
       await cancelMatchmaking();
       // Partner may have seated us between the status wake and this cancel.
-      const status = await getMatchmakingStatus();
-      if (status.lobby) {
-        await applyMatchedLobby(status.lobby);
-        return;
+      try {
+        const status = await getMatchmakingStatus();
+        if (status.lobby) {
+          await applyMatchedLobby(status.lobby);
+          return;
+        }
+      } catch {
+        /* cancel already succeeded — still leave waiting UI */
       }
       setQueueWaiting(false);
     } catch (err) {
