@@ -1,8 +1,10 @@
 -- Global matchmaking queue (no mode / ping split) + dual mode votes.
 -- Run after supabase/schema.sql and supabase/match-schema.sql. Safe to re-run.
 --
--- Flow: enqueue → 2-seat lobby → each player votes one mode → play those two
--- as sequential 1v1 matches. If series points tie, one sudden-death Buzzer question.
+-- Flow:
+--   Find match → votes style → each player votes one mode → play those two.
+--   Play a friend → playlist style → pick any number of modes → play in order.
+-- If series points tie, one sudden-death Buzzer question.
 
 -- ---------------------------------------------------------------------------
 -- Lobby columns for mode voting / two-mode series
@@ -23,16 +25,27 @@ alter table public.lobbies
 alter table public.lobbies
   add column if not exists needs_sudden_death boolean not null default false;
 
+alter table public.lobbies
+  add column if not exists series_style text not null default 'playlist';
+
+alter table public.lobbies
+  drop constraint if exists lobbies_series_style_check;
+alter table public.lobbies
+  add constraint lobbies_series_style_check
+  check (series_style in ('votes', 'playlist'));
+
 comment on column public.lobbies.mode_votes is
-  'Map of lobby_player.id → game mode id. Each seat picks one mode.';
+  'Map of lobby_player.id → game mode id (queue / votes style only).';
 comment on column public.lobbies.queued_modes is
-  'Ordered modes to play once both seats have voted (join order).';
+  'Ordered modes for the series (votes: two join-order votes; playlist: host picks any count).';
 comment on column public.lobbies.series_index is
-  'How many series matches have been started (0..2 modes, 3 = sudden death).';
+  'How many series matches have been started (modes, then sudden death).';
 comment on column public.lobbies.series_scores is
   'Cumulative points by lobby_player.id across the current series.';
 comment on column public.lobbies.needs_sudden_death is
-  'True when the two mode matches tied on points — play one Buzzer question.';
+  'True when the series modes tied on points — play one Buzzer question.';
+comment on column public.lobbies.series_style is
+  'votes = Find match dual votes; playlist = Play a friend multi-mode pick.';
 
 -- ---------------------------------------------------------------------------
 -- Matchmaking queue
@@ -76,6 +89,7 @@ as $$
     'series_index', coalesce(p_lobby.series_index, 0),
     'series_scores', coalesce(p_lobby.series_scores, '{}'::jsonb),
     'needs_sudden_death', coalesce(p_lobby.needs_sudden_death, false),
+    'series_style', coalesce(p_lobby.series_style, 'playlist'),
     'your_player_id', (
       select p.id
       from public.lobby_players p
@@ -243,8 +257,8 @@ begin
     for v_attempt in 1..8 loop
       v_code := public._lobby_code(6);
       begin
-        insert into public.lobbies (code, host_name, max_players, status)
-        values (v_code, v_partner.display_name, 2, 'open')
+        insert into public.lobbies (code, host_name, max_players, status, series_style)
+        values (v_code, v_partner.display_name, 2, 'open', 'votes')
         returning * into v_lobby;
         exit;
       exception
@@ -411,8 +425,8 @@ begin
     return;
   end if;
 
-  -- Only accumulate for lobbies that are running a voted series.
-  if coalesce(array_length(v_lobby.queued_modes, 1), 0) <> 2
+  -- Only accumulate for lobbies that are running a mode series.
+  if coalesce(array_length(v_lobby.queued_modes, 1), 0) < 1
      and not coalesce(v_lobby.needs_sudden_death, false)
      and coalesce(v_lobby.series_index, 0) = 0 then
     return;
@@ -429,7 +443,8 @@ begin
     v_scores := v_scores || jsonb_build_object(v_key, v_prev + coalesce(r.score, 0));
   end loop;
 
-  if coalesce(v_lobby.series_index, 0) >= 2 then
+  if coalesce(v_lobby.series_index, 0) >= coalesce(array_length(v_lobby.queued_modes, 1), 0)
+     and coalesce(array_length(v_lobby.queued_modes, 1), 0) >= 1 then
     select id into v_a
     from public.lobby_players
     where lobby_id = v_lobby.id
@@ -499,6 +514,10 @@ begin
     where m.lobby_id = p_lobby_id and m.status = 'active'
   ) then
     raise exception 'Cannot change modes while a match is in progress.' using errcode = 'P0001';
+  end if;
+
+  if coalesce(v_lobby.series_style, 'playlist') is distinct from 'votes' then
+    raise exception 'This lobby uses a mode playlist instead of votes.' using errcode = 'P0001';
   end if;
 
   if coalesce(v_lobby.needs_sudden_death, false) then
@@ -674,23 +693,26 @@ begin
       raise exception 'Sudden death is a Buzzer question.' using errcode = 'P0001';
     end if;
   else
-    if v_queue_len <> 2 then
-      raise exception 'Both players must vote for a mode before starting.' using errcode = 'P0001';
+    if v_queue_len < 1 then
+      if coalesce(v_lobby.series_style, 'playlist') = 'votes' then
+        raise exception 'Both players must vote for a mode before starting.' using errcode = 'P0001';
+      end if;
+      raise exception 'Pick at least one mode for the series before starting.' using errcode = 'P0001';
     end if;
 
-    if v_next_index >= 2 then
-      raise exception 'Series complete. Vote again to play two more modes.' using errcode = 'P0001';
+    if v_next_index >= v_queue_len then
+      raise exception 'Series complete. Set modes again to play another series.' using errcode = 'P0001';
     end if;
 
     v_mode := v_lobby.queued_modes[v_next_index + 1];
     if v_mode is null then
-      raise exception 'Both players must vote for a mode before starting.' using errcode = 'P0001';
+      raise exception 'Series modes are incomplete.' using errcode = 'P0001';
     end if;
 
     if p_mode is not null
        and btrim(p_mode) <> ''
        and p_mode is distinct from v_mode then
-      raise exception 'Next mode is locked to the player votes.' using errcode = 'P0001';
+      raise exception 'Next mode is locked to the series playlist.' using errcode = 'P0001';
     end if;
 
     if v_mode not in ('lies', 'buzzer', 'what-do-you-know', 'twenty-questions', 'career-paths') then
@@ -808,7 +830,10 @@ begin
   update public.lobbies
   set status = 'in_progress',
       series_index = case
-        when v_sudden then greatest(coalesce(series_index, 0), 2) + 1
+        when v_sudden then greatest(
+          coalesce(series_index, 0),
+          coalesce(array_length(queued_modes, 1), 0)
+        ) + 1
         else v_next_index + 1
       end
   where id = p_lobby_id;
@@ -817,10 +842,115 @@ begin
 end;
 $$;
 
+
+-- Friend invite: host (or seat) picks any number of modes for the series.
+create or replace function public.set_series_modes(
+  p_user_id uuid,
+  p_lobby_id uuid,
+  p_modes text[]
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_lobby public.lobbies%rowtype;
+  v_player public.lobby_players%rowtype;
+  v_count integer;
+  v_mode text;
+  v_clean text[] := '{}'::text[];
+  i integer;
+begin
+  if p_user_id is null or p_lobby_id is null then
+    raise exception 'userId and lobbyId are required.' using errcode = '22023';
+  end if;
+
+  select * into v_lobby
+  from public.lobbies
+  where id = p_lobby_id
+  for update;
+
+  if not found then
+    raise exception 'Lobby not found.' using errcode = 'P0002';
+  end if;
+
+  if v_lobby.status = 'closed' then
+    raise exception 'Lobby is closed.' using errcode = 'P0001';
+  end if;
+
+  if coalesce(v_lobby.series_style, 'playlist') is distinct from 'playlist' then
+    raise exception 'This lobby uses mode votes instead of a playlist.' using errcode = 'P0001';
+  end if;
+
+  if exists (
+    select 1 from public.matches m
+    where m.lobby_id = p_lobby_id and m.status = 'active'
+  ) then
+    raise exception 'Cannot change modes while a match is in progress.' using errcode = 'P0001';
+  end if;
+
+  if coalesce(v_lobby.needs_sudden_death, false) then
+    raise exception 'Series is tied — play sudden death before changing modes.' using errcode = 'P0001';
+  end if;
+
+  if coalesce(v_lobby.series_index, 0) > 0
+     and coalesce(v_lobby.series_index, 0) < coalesce(array_length(v_lobby.queued_modes, 1), 0) then
+    raise exception 'Modes are locked until this series finishes.' using errcode = 'P0001';
+  end if;
+
+  select * into v_player
+  from public.lobby_players
+  where lobby_id = p_lobby_id
+    and user_id = p_user_id;
+
+  if not found then
+    raise exception 'You are not in this lobby.' using errcode = '42501';
+  end if;
+
+  select count(*) into v_count
+  from public.lobby_players
+  where lobby_id = p_lobby_id;
+
+  if v_count <> 2 then
+    raise exception 'Mode playlist needs exactly two players.' using errcode = 'P0001';
+  end if;
+
+  if p_modes is null or coalesce(array_length(p_modes, 1), 0) < 1 then
+    raise exception 'Pick at least one game mode.' using errcode = '22023';
+  end if;
+
+  if coalesce(array_length(p_modes, 1), 0) > 12 then
+    raise exception 'Too many modes in one series (max 12).' using errcode = '22023';
+  end if;
+
+  for i in 1..array_length(p_modes, 1) loop
+    v_mode := p_modes[i];
+    if v_mode not in ('lies', 'buzzer', 'what-do-you-know', 'twenty-questions', 'career-paths') then
+      raise exception 'Unknown game mode.' using errcode = '22023';
+    end if;
+    v_clean := array_append(v_clean, v_mode);
+  end loop;
+
+  update public.lobbies
+  set queued_modes = v_clean,
+      mode_votes = '{}'::jsonb,
+      series_index = 0,
+      series_scores = '{}'::jsonb,
+      needs_sudden_death = false,
+      series_style = 'playlist'
+  where id = p_lobby_id
+  returning * into v_lobby;
+
+  return public._lobby_payload(v_lobby, v_player.client_id);
+end;
+$$;
+
 revoke all on function public.enqueue_matchmaking(uuid, text, uuid) from public, anon, authenticated;
 revoke all on function public.cancel_matchmaking(uuid) from public, anon, authenticated;
 revoke all on function public.get_matchmaking_status(uuid) from public, anon, authenticated;
 revoke all on function public.cast_mode_vote(uuid, uuid, text) from public, anon, authenticated;
+revoke all on function public.set_series_modes(uuid, uuid, text[]) from public, anon, authenticated;
 revoke all on function public._after_match_finished(uuid) from public, anon, authenticated;
 revoke all on function public._series_points_tied(uuid) from public, anon, authenticated;
 
@@ -828,6 +958,7 @@ grant execute on function public.enqueue_matchmaking(uuid, text, uuid) to servic
 grant execute on function public.cancel_matchmaking(uuid) to service_role;
 grant execute on function public.get_matchmaking_status(uuid) to service_role;
 grant execute on function public.cast_mode_vote(uuid, uuid, text) to service_role;
+grant execute on function public.set_series_modes(uuid, uuid, text[]) to service_role;
 grant execute on function public._after_match_finished(uuid) to service_role;
 grant execute on function public._series_points_tied(uuid) to service_role;
 -- start_match already granted in match-schema.sql; recreate keeps grants on some PG versions:

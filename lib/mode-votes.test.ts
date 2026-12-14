@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   buildQueuedModes,
   nextQueuedMode,
+  parseSeriesModes,
   seriesLabel,
   seriesScoresTied,
+  togglePlaylistMode,
 } from "@/lib/mode-votes";
 
 const COMPLETE_RE = /complete/iu;
@@ -33,15 +35,29 @@ describe("buildQueuedModes", () => {
   });
 });
 
-describe("nextQueuedMode", () => {
-  it("picks the next unstarted mode", () => {
-    expect(nextQueuedMode(["buzzer", "lies"], 0)).toBe("buzzer");
-    expect(nextQueuedMode(["buzzer", "lies"], 1)).toBe("lies");
-    expect(nextQueuedMode(["buzzer", "lies"], 2)).toBeNull();
+describe("parseSeriesModes / nextQueuedMode", () => {
+  it("supports N-length playlists", () => {
+    expect(parseSeriesModes(["buzzer", "lies", "career-paths"])).toEqual([
+      "buzzer",
+      "lies",
+      "career-paths",
+    ]);
+    expect(nextQueuedMode(["buzzer", "lies", "career-paths"], 2)).toBe(
+      "career-paths"
+    );
+    expect(nextQueuedMode(["buzzer", "lies", "career-paths"], 3)).toBeNull();
   });
 
   it("forces buzzer for sudden death", () => {
     expect(nextQueuedMode(["buzzer", "lies"], 2, true)).toBe("buzzer");
+  });
+});
+
+describe("togglePlaylistMode", () => {
+  it("adds and removes modes in pick order", () => {
+    expect(togglePlaylistMode([], "lies")).toEqual(["lies"]);
+    expect(togglePlaylistMode(["lies", "buzzer"], "lies")).toEqual(["buzzer"]);
+    expect(togglePlaylistMode(["lies"], "buzzer")).toEqual(["lies", "buzzer"]);
   });
 });
 
@@ -58,10 +74,13 @@ describe("seriesScoresTied", () => {
 });
 
 describe("seriesLabel", () => {
-  it("describes the two-mode series and sudden death", () => {
+  it("describes playlists and sudden death", () => {
     expect(
-      seriesLabel({ queuedModes: ["buzzer", "lies"], seriesIndex: 0 })
-    ).toContain("Buzzer");
+      seriesLabel({
+        queuedModes: ["buzzer", "lies", "career-paths"],
+        seriesIndex: 0,
+      })
+    ).toContain("Career Paths");
     expect(
       seriesLabel({ queuedModes: ["buzzer", "lies"], seriesIndex: 1 })
     ).toContain("Lies");

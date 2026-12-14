@@ -98,3 +98,34 @@ export async function castModeVoteForUser(input: {
 
   throw new LobbyMutationError("Empty vote response.", 500);
 }
+
+export async function setSeriesModesForUser(input: {
+  userId: string;
+  lobbyId: string;
+  modes: string[];
+}): Promise<LobbyWithPlayers> {
+  for (const mode of input.modes) {
+    if (!isGameModeId(mode)) {
+      throw new LobbyMutationError("Unknown game mode.", 400);
+    }
+  }
+  if (input.modes.length < 1) {
+    throw new LobbyMutationError("Pick at least one game mode.", 400);
+  }
+
+  const { data, error } = await adminClient().rpc("set_series_modes", {
+    p_user_id: input.userId,
+    p_lobby_id: input.lobbyId,
+    p_modes: input.modes,
+  });
+
+  if (error) {
+    throwMapped(error);
+  }
+
+  if (data && typeof data === "object" && "id" in (data as object)) {
+    return data as LobbyWithPlayers;
+  }
+
+  throw new LobbyMutationError("Empty playlist response.", 500);
+}

@@ -17,6 +17,8 @@ export type Lobby = {
   series_scores?: Record<string, number>;
   /** Tied after both modes — one Buzzer question decides it */
   needs_sudden_death?: boolean;
+  /** votes = Find match dual pick; playlist = friend multi-mode series */
+  series_style?: "votes" | "playlist";
 };
 
 export type LobbyPlayer = {
@@ -228,6 +230,14 @@ export type Database = {
           p_user_id: string;
           p_lobby_id: string;
           p_mode: string;
+        };
+        Returns: LobbyWithPlayers;
+      };
+      set_series_modes: {
+        Args: {
+          p_user_id: string;
+          p_lobby_id: string;
+          p_modes: string[];
         };
         Returns: LobbyWithPlayers;
       };

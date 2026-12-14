@@ -70,3 +70,19 @@ export async function castModeVote(
   }
   return payload.lobby;
 }
+
+export async function setSeriesModes(
+  lobbyId: string,
+  modes: GameModeId[]
+): Promise<LobbyWithPlayers> {
+  const response = await fetch("/api/lobby/series-modes", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ lobbyId, modes }),
+  });
+  const payload = (await response.json()) as LobbyResponse;
+  if (!(response.ok && payload.lobby)) {
+    throw new Error(payload.error || `Request failed (${response.status})`);
+  }
+  return payload.lobby;
+}

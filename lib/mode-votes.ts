@@ -3,6 +3,7 @@ import { isGameModeId } from "@/lib/game-modes";
 
 export type ModeVoteMap = Record<string, string>;
 export type SeriesScoreMap = Record<string, number>;
+export type SeriesStyle = "votes" | "playlist";
 
 /** Join-order list of two modes once every seat has voted; otherwise null. */
 export function buildQueuedModes(
@@ -27,6 +28,22 @@ export function buildQueuedModes(
   return modes;
 }
 
+export function parseSeriesModes(
+  modes: string[] | null | undefined
+): GameModeId[] {
+  if (!modes?.length) {
+    return [];
+  }
+  const out: GameModeId[] = [];
+  for (const raw of modes) {
+    if (!isGameModeId(raw)) {
+      return [];
+    }
+    out.push(raw);
+  }
+  return out;
+}
+
 export function nextQueuedMode(
   queuedModes: string[] | null | undefined,
   seriesIndex: number,
@@ -35,14 +52,14 @@ export function nextQueuedMode(
   if (needsSuddenDeath) {
     return "buzzer";
   }
-  if (!(queuedModes && queuedModes.length === 2)) {
+  const modes = parseSeriesModes(queuedModes);
+  if (!modes.length) {
     return null;
   }
-  if (seriesIndex < 0 || seriesIndex >= 2) {
+  if (seriesIndex < 0 || seriesIndex >= modes.length) {
     return null;
   }
-  const raw = queuedModes[seriesIndex];
-  return raw && isGameModeId(raw) ? raw : null;
+  return modes[seriesIndex] ?? null;
 }
 
 export function seriesScoresTied(
@@ -82,15 +99,29 @@ export function seriesLabel(input: {
   if (needsSuddenDeath) {
     return "Series tied — sudden death: one Buzzer question.";
   }
-  if (!(queuedModes && queuedModes.length === 2)) {
+  const modes = parseSeriesModes(queuedModes);
+  if (!modes.length) {
     return null;
   }
-  const names = queuedModes.map(modeDisplayName);
-  if (seriesIndex >= 2) {
-    return `Series complete (${names[0]} → ${names[1]}). Vote again.`;
+  const names = modes.map(modeDisplayName);
+  if (seriesIndex >= modes.length) {
+    return `Series complete (${names.join(" → ")}). Set modes again.`;
   }
-  if (seriesIndex === 1) {
-    return `Next up: ${names[1]} (after ${names[0]})`;
+  if (seriesIndex > 0) {
+    return `Next up: ${names[seriesIndex]} (${seriesIndex + 1}/${names.length})`;
   }
-  return `Playing ${names[0]} then ${names[1]}`;
+  if (names.length === 1) {
+    return `Playing ${names[0]}`;
+  }
+  return `Playing ${names.join(" → ")}`;
+}
+
+export function togglePlaylistMode(
+  current: GameModeId[],
+  mode: GameModeId
+): GameModeId[] {
+  if (current.includes(mode)) {
+    return current.filter((id) => id !== mode);
+  }
+  return [...current, mode];
 }

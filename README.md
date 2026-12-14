@@ -37,7 +37,7 @@ bun install
 bun run dev
 ```
 
-Open `/dashboard` to **Find match** (shared queue, no mode split) or **Play a friend** (create/join code). Seats are bound to Auth users (`lobby_players.user_id`). In a 2-seat lobby each player votes one mode; you play both in join order. If series points tie, host starts a one-question sudden-death **Buzzer**. Invite links stay public to browse. Without env vars, API routes return `503`.
+Open `/dashboard` to **Find match** (shared queue, no mode split) or **Play a friend** (create/join code). Seats are bound to Auth users (`lobby_players.user_id`). Friend lobbies pick any number of modes for a playlist series; queue lobbies each vote one mode and play both. If series points tie, host starts a one-question sudden-death **Buzzer**. Invite links stay public to browse. Without env vars, API routes return `503`.
 
 Auth: enable the Email provider under Authentication → Providers, then use `/signup` and `/login`.
 
@@ -60,7 +60,8 @@ Mutations require a signed-in Supabase Auth cookie session (`401` otherwise) and
 - `GET /api/lobby/:code` (public read)
 - `POST /api/matchmaking/enqueue` `{ "displayName", "clientId" }` (shared queue → 2-seat lobby)
 - `POST /api/matchmaking/cancel` · `GET /api/matchmaking/status`
-- `POST /api/lobby/vote-mode` `{ "lobbyId", "mode" }` (each seat picks one)
+- `POST /api/lobby/vote-mode` `{ "lobbyId", "mode" }` (Find match: each seat picks one)
+- `POST /api/lobby/series-modes` `{ "lobbyId", "modes": ["buzzer", "lies", ...] }` (Play a friend playlist)
 - `POST /api/match/start` `{ "lobbyId" }` (host; mode from votes / sudden-death Buzzer)
 - `GET /api/match/:id` / `GET /api/match/by-lobby/:lobbyId`
 - `POST /api/match/:id/buzz` `{ "expectedVersion" }`

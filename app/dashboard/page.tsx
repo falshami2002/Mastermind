@@ -35,8 +35,15 @@ import {
   castModeVote,
   enqueueMatchmaking,
   getMatchmakingStatus,
+  setSeriesModes,
 } from "@/lib/matchmaking-api";
-import { modeDisplayName, nextQueuedMode, seriesLabel } from "@/lib/mode-votes";
+import {
+  modeDisplayName,
+  nextQueuedMode,
+  parseSeriesModes,
+  seriesLabel,
+  togglePlaylistMode,
+} from "@/lib/mode-votes";
 import type { PlayerSession } from "@/lib/player-session";
 import {
   clearLobbyMembership,
@@ -139,6 +146,7 @@ function DashboardContent() {
   const [formError, setFormError] = useState<string | null>(null);
   const [shareStatus, setShareStatus] = useState<string | null>(null);
   const [selectedMode, setSelectedMode] = useState<GameModeId>("buzzer");
+  const [playlistDraft, setPlaylistDraft] = useState<GameModeId[]>([]);
   const [activeMatchId, setActiveMatchId] = useState<string | null>(null);
   const [queueWaiting, setQueueWaiting] = useState(false);
   // Bumped on each restore start and on leave so stale getLobby results are ignored.
@@ -395,6 +403,7 @@ function DashboardContent() {
   const seriesIndex = shownLobby?.series_index ?? 0;
   const seriesScores = shownLobby?.series_scores ?? {};
   const needsSuddenDeath = Boolean(shownLobby?.needs_sudden_death);
+  const isPlaylistLobby = shownLobby?.series_style !== "votes";
   const myVote = you ? modeVotes[you.id] : undefined;
   const nextMode = nextQueuedMode(queuedModes, seriesIndex, needsSuddenDeath);
   const seriesText = seriesLabel({
@@ -404,7 +413,11 @@ function DashboardContent() {
   });
   const canStartNext = Boolean(you?.is_host && nextMode && !activeMatchId);
   const seriesComplete =
-    seriesIndex >= 2 && !needsSuddenDeath && queuedModes.length === 2;
+    queuedModes.length >= 1 &&
+    seriesIndex >= queuedModes.length &&
+    !needsSuddenDeath;
+  const canEditModes =
+    !needsSuddenDeath && (seriesIndex === 0 || seriesComplete);
 
   let voteButtonLabel = "Lock in vote";
   if (busy) {
@@ -419,6 +432,13 @@ function DashboardContent() {
   } else if (needsSuddenDeath) {
     startButtonLabel = "Start sudden death";
   }
+
+  useEffect(() => {
+    if (!(shownLobby && isPlaylistLobby && canEditModes)) {
+      return;
+    }
+    setPlaylistDraft(parseSeriesModes(shownLobby.queued_modes));
+  }, [canEditModes, isPlaylistLobby, shownLobby]);
 
   useEffect(() => {
     if (!(session?.lobby && shownLobby && activeLobby)) {
@@ -664,6 +684,29 @@ function DashboardContent() {
     }
   }
 
+  async function onSavePlaylist() {
+    if (!(shownLobby && session && you && signedIn)) {
+      return;
+    }
+    if (playlistDraft.length < 1) {
+      setFormError("Pick at least one game mode.");
+      return;
+    }
+    setBusy(true);
+    setFormError(null);
+    try {
+      const next = await setSeriesModes(shownLobby.id, playlistDraft);
+      setActiveLobby(next);
+      setPlaylistDraft(parseSeriesModes(next.queued_modes));
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : "Could not save series modes."
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function onCopyCode() {
     if (!shownLobby) {
       return;
@@ -720,9 +763,9 @@ function DashboardContent() {
           HEAD TO HEAD
         </h1>
         <p className="mt-2 max-w-xl text-sm text-[var(--fifa-sub)]">
-          Find a match in the shared queue, or play a friend with a code. Each
-          of you picks a mode — you play both. A points tie goes to one sudden-
-          death Buzzer question.
+          Find a match in the shared queue, or invite a friend and pick any
+          modes for your series. Queue games: each of you votes one mode. A
+          points tie goes to one sudden-death Buzzer question.
         </p>
         <p className="mt-3 text-xs tracking-[0.14em] uppercase">
           <Link
@@ -1091,8 +1134,9 @@ function DashboardContent() {
                       </p>
                     ) : (
                       <p className="text-xs text-white/55">
-                        Each player votes for one mode. You play both in join
-                        order. A points tie → one sudden-death Buzzer question.
+                        {isPlaylistLobby
+                          ? "Pick any modes to include. You play them in order. A points tie → one sudden-death Buzzer question."
+                          : "Each player votes for one mode. You play both in join order. A points tie → one sudden-death Buzzer question."}
                       </p>
                     )}
 
@@ -1108,42 +1152,79 @@ function DashboardContent() {
                       </p>
                     ) : null}
 
-                    {!needsSuddenDeath &&
-                    (seriesIndex === 0 || seriesComplete) ? (
-                      <label className="text-[11px] tracking-[0.14em] text-white/55 uppercase">
-                        Your mode vote
-                        <select
-                          className="mt-2 w-full border border-white/20 bg-[#141820] px-3 py-2 text-sm tracking-normal text-white normal-case"
-                          disabled={busy}
-                          onChange={(event) =>
-                            setSelectedMode(event.target.value as GameModeId)
-                          }
-                          value={selectedMode}
-                        >
-                          {GAME_MODES.map((gameMode) => (
-                            <option key={gameMode.id} value={gameMode.id}>
+                    {isPlaylistLobby && canEditModes ? (
+                      <fieldset className="flex flex-col gap-2">
+                        <legend className="text-[11px] tracking-[0.14em] text-white/55 uppercase">
+                          Series modes
+                        </legend>
+                        {GAME_MODES.map((gameMode) => {
+                          const checked = playlistDraft.includes(gameMode.id);
+                          return (
+                            <label
+                              className="flex items-center gap-2 text-sm text-white/85 normal-case"
+                              key={gameMode.id}
+                            >
+                              <input
+                                checked={checked}
+                                className="accent-[var(--fifa-gold-1)]"
+                                disabled={busy || !you}
+                                onChange={() =>
+                                  setPlaylistDraft((current) =>
+                                    togglePlaylistMode(current, gameMode.id)
+                                  )
+                                }
+                                type="checkbox"
+                              />
                               {gameMode.name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
+                            </label>
+                          );
+                        })}
+                        <FifaButton
+                          disabled={busy || !you || playlistDraft.length < 1}
+                          onClick={() => void onSavePlaylist()}
+                          type="button"
+                          variant="ghost"
+                        >
+                          {busy ? "Saving…" : "Save series modes"}
+                        </FifaButton>
+                      </fieldset>
                     ) : null}
 
-                    {!needsSuddenDeath &&
-                    (seriesIndex === 0 || seriesComplete) ? (
-                      <FifaButton
-                        disabled={busy || !you}
-                        onClick={() => void onCastVote()}
-                        type="button"
-                        variant="ghost"
-                      >
-                        {voteButtonLabel}
-                      </FifaButton>
+                    {!isPlaylistLobby && canEditModes ? (
+                      <>
+                        <label className="text-[11px] tracking-[0.14em] text-white/55 uppercase">
+                          Your mode vote
+                          <select
+                            className="mt-2 w-full border border-white/20 bg-[#141820] px-3 py-2 text-sm tracking-normal text-white normal-case"
+                            disabled={busy}
+                            onChange={(event) =>
+                              setSelectedMode(event.target.value as GameModeId)
+                            }
+                            value={selectedMode}
+                          >
+                            {GAME_MODES.map((gameMode) => (
+                              <option key={gameMode.id} value={gameMode.id}>
+                                {gameMode.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <FifaButton
+                          disabled={busy || !you}
+                          onClick={() => void onCastVote()}
+                          type="button"
+                          variant="ghost"
+                        >
+                          {voteButtonLabel}
+                        </FifaButton>
+                      </>
                     ) : null}
 
                     {seriesComplete ? (
                       <p className="text-xs text-white/55">
-                        Series finished. Vote again to play two more modes.
+                        {isPlaylistLobby
+                          ? "Series finished. Pick modes again for another run."
+                          : "Series finished. Vote again to play two more modes."}
                       </p>
                     ) : null}
 
@@ -1174,7 +1255,7 @@ function DashboardContent() {
 
                 {roster.length !== 2 && !activeMatchId ? (
                   <p className="text-xs text-white/45">
-                    Need exactly two seats to vote modes and start.
+                    Need exactly two seats to pick modes and start.
                   </p>
                 ) : null}
 
