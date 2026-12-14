@@ -268,13 +268,25 @@ function DashboardContent() {
   const { lobby, players, error: realtimeError } = realtime;
   const realtimeLive = realtime.isConnected;
 
+  // Only show roster while we still claim an active membership — avoids
+  // rebinding to a stale Realtime snapshot after leave.
+  const shownLobby = activeLobby ? (lobby ?? activeLobby) : null;
+
+  const lobbyIdForMatch = shownLobby?.id ?? null;
+  const lobbyStatusForMatch = shownLobby?.status ?? null;
+
   useEffect(() => {
-    if (!(signedIn && activeLobby?.id)) {
+    if (!(signedIn && lobbyIdForMatch)) {
+      setActiveMatchId(null);
+      return;
+    }
+    // Guests learn about a started match when realtime flips status to in_progress.
+    if (lobbyStatusForMatch === "closed") {
       setActiveMatchId(null);
       return;
     }
     let cancelled = false;
-    void getActiveMatchForLobby(activeLobby.id)
+    void getActiveMatchForLobby(lobbyIdForMatch)
       .then((match) => {
         if (!cancelled) {
           setActiveMatchId(match?.id ?? null);
@@ -288,11 +300,7 @@ function DashboardContent() {
     return () => {
       cancelled = true;
     };
-  }, [activeLobby?.id, signedIn]);
-
-  // Only show roster while we still claim an active membership — avoids
-  // rebinding to a stale Realtime snapshot after leave.
-  const shownLobby = activeLobby ? (lobby ?? activeLobby) : null;
+  }, [lobbyIdForMatch, lobbyStatusForMatch, signedIn]);
   const roster = players.length ? players : (shownLobby?.players ?? []);
 
   const you = useMemo(() => {

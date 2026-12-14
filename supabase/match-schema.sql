@@ -62,10 +62,50 @@ alter table public.matches
   drop constraint if exists matches_answering_player_id_fkey;
 alter table public.matches
   add constraint matches_buzz_player_id_fkey
-    foreign key (buzz_player_id) references public.match_players (id);
+    foreign key (buzz_player_id) references public.match_players (id)
+    on delete set null;
 alter table public.matches
   add constraint matches_answering_player_id_fkey
-    foreign key (answering_player_id) references public.match_players (id);
+    foreign key (answering_player_id) references public.match_players (id)
+    on delete set null;
+
+-- Leaving a lobby cascades match_players; finish the match so it cannot block restarts.
+create or replace function public._finish_match_after_player_leave()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_lobby_id uuid;
+begin
+  update public.matches
+  set status = 'finished',
+      phase = 'finished',
+      buzz_player_id = null,
+      answering_player_id = null,
+      version = version + 1,
+      updated_at = now()
+  where id = old.match_id
+    and status = 'active'
+  returning lobby_id into v_lobby_id;
+
+  if v_lobby_id is not null then
+    update public.lobbies
+    set status = 'open'
+    where id = v_lobby_id
+      and status = 'in_progress';
+  end if;
+
+  return old;
+end;
+$$;
+
+drop trigger if exists match_players_finish_match_on_leave on public.match_players;
+create trigger match_players_finish_match_on_leave
+  after delete on public.match_players
+  for each row
+  execute function public._finish_match_after_player_leave();
 
 -- Realtime for live match boards.
 do $$
@@ -259,11 +299,16 @@ begin
     0,
     v_total,
     v_first.prompt_text,
-    case
-      when p_mode = 'career-paths' then
-        coalesce(v_first.payload, '{}'::jsonb) || jsonb_build_object('revealed', 0)
-      else coalesce(v_first.payload, '{}'::jsonb)
-    end,
+    (
+      case
+        when p_mode = 'career-paths' then
+          coalesce(v_first.payload, '{}'::jsonb) || jsonb_build_object('revealed', 0)
+        else coalesce(v_first.payload, '{}'::jsonb)
+      end
+    ) || jsonb_build_object(
+      'question_id', v_first.id,
+      'used_question_ids', jsonb_build_array(v_first.id)
+    ),
     v_first.answer_key,
     1
   )
@@ -541,6 +586,7 @@ end;
 $$;
 
 -- Grants: service role only.
+revoke all on function public._finish_match_after_player_leave() from public, anon, authenticated;
 revoke all on function public.start_match(uuid, uuid, text) from public, anon, authenticated;
 revoke all on function public.claim_buzz(uuid, uuid, integer) from public, anon, authenticated;
 revoke all on function public.save_match_state(uuid, uuid, integer, jsonb) from public, anon, authenticated;
@@ -565,26 +611,26 @@ begin
     insert into public.question_bank (mode, prompt_text, answer_key, payload) values
       ('buzzer', 'Who scored the winner in the 2014 World Cup final?', 'Mario Gotze', '{}'),
       ('buzzer', 'Which club did Mo Salah leave for Liverpool?', 'Roma', '{}'),
-      ('buzzer', 'Who won the Ballon d''Or in 2023?', 'Lionel Messi', '{}'),
+      ('buzzer', 'Who won the Ballon d''Or in 2023?', 'Lionel Messi|Messi', '{}'),
       ('buzzer', 'Which nation won Euro 2016?', 'Portugal', '{}'),
-      ('buzzer', 'Who is Manchester City''s all-time top scorer?', 'Sergio Aguero', '{}'),
+      ('buzzer', 'Who is Manchester City''s all-time top scorer?', 'Sergio Aguero|Aguero', '{}'),
       ('buzzer', 'Which club plays at the Emirates Stadium?', 'Arsenal', '{}'),
-      ('buzzer', 'Who captained France to the 2018 World Cup?', 'Hugo Lloris', '{}'),
+      ('buzzer', 'Who captained France to the 2018 World Cup?', 'Hugo Lloris|Lloris', '{}'),
       ('buzzer', 'Which Brazilian won the 2007 Ballon d''Or?', 'Kaka', '{}'),
-      ('buzzer', 'Which club did Jude Bellingham leave for Real Madrid?', 'Borussia Dortmund', '{}'),
-      ('buzzer', 'Who managed Leicester City to the 2015-16 Premier League title?', 'Claudio Ranieri', '{}'),
-      ('buzzer', 'Which club won the first Premier League season?', 'Manchester United', '{}'),
-      ('buzzer', 'Who scored a hat-trick in the 2022 World Cup final?', 'Kylian Mbappe', '{}');
+      ('buzzer', 'Which club did Jude Bellingham leave for Real Madrid?', 'Borussia Dortmund|Dortmund', '{}'),
+      ('buzzer', 'Who managed Leicester City to the 2015-16 Premier League title?', 'Claudio Ranieri|Ranieri', '{}'),
+      ('buzzer', 'Which club won the first Premier League season?', 'Manchester United|Man United', '{}'),
+      ('buzzer', 'Who scored a hat-trick in the 2022 World Cup final?', 'Kylian Mbappe|Mbappe', '{}');
   end if;
 
   if not exists (select 1 from public.question_bank where mode = 'career-paths') then
     insert into public.question_bank (mode, prompt_text, answer_key, payload) values
-      ('career-paths', 'Active or retired: Active', 'Kylian Mbappe', '{"activeOrRetired":"active","crests":["Bondy","Monaco","Paris Saint-Germain","Real Madrid"],"revealed":0}'),
-      ('career-paths', 'Active or retired: Active', 'Erling Haaland', '{"activeOrRetired":"active","crests":["Bryne","Molde","Salzburg","Dortmund","Manchester City"],"revealed":0}'),
-      ('career-paths', 'Active or retired: Active', 'Bruno Fernandes', '{"activeOrRetired":"active","crests":["Boavista","Novara","Udinese","Sampdoria","Sporting CP","Manchester United"],"revealed":0}'),
-      ('career-paths', 'Active or retired: Retired', 'Thierry Henry', '{"activeOrRetired":"retired","crests":["Monaco","Juventus","Arsenal","Barcelona","New York Red Bulls"],"revealed":0}'),
-      ('career-paths', 'Active or retired: Active', 'Virgil van Dijk', '{"activeOrRetired":"active","crests":["Groningen","Celtic","Southampton","Liverpool"],"revealed":0}'),
-      ('career-paths', 'Active or retired: Active', 'Son Heung-min', '{"activeOrRetired":"active","crests":["Hamburg","Leverkusen","Tottenham"],"revealed":0}');
+      ('career-paths', 'Career path (active): Bondy → Monaco → PSG → Real Madrid', 'Kylian Mbappe|Mbappe', '{"activeOrRetired":"active","crests":["Bondy","Monaco","Paris Saint-Germain","Real Madrid"],"revealed":0}'),
+      ('career-paths', 'Career path (active): Bryne → Molde → Salzburg → Dortmund → Manchester City', 'Erling Haaland|Haaland', '{"activeOrRetired":"active","crests":["Bryne","Molde","Salzburg","Dortmund","Manchester City"],"revealed":0}'),
+      ('career-paths', 'Career path (active): Boavista → Novara → Udinese → Sampdoria → Sporting → Man United', 'Bruno Fernandes|Fernandes', '{"activeOrRetired":"active","crests":["Boavista","Novara","Udinese","Sampdoria","Sporting CP","Manchester United"],"revealed":0}'),
+      ('career-paths', 'Career path (retired): Monaco → Juventus → Arsenal → Barcelona → NY Red Bulls', 'Thierry Henry|Henry', '{"activeOrRetired":"retired","crests":["Monaco","Juventus","Arsenal","Barcelona","New York Red Bulls"],"revealed":0}'),
+      ('career-paths', 'Career path (active): Groningen → Celtic → Southampton → Liverpool', 'Virgil van Dijk|van Dijk|Van Dijk', '{"activeOrRetired":"active","crests":["Groningen","Celtic","Southampton","Liverpool"],"revealed":0}'),
+      ('career-paths', 'Career path (active): Hamburg → Leverkusen → Tottenham', 'Son Heung-min|Son|Heung-min Son', '{"activeOrRetired":"active","crests":["Hamburg","Leverkusen","Tottenham"],"revealed":0}');
   end if;
 
   if not exists (select 1 from public.question_bank where mode = 'lies') then
@@ -609,14 +655,14 @@ begin
     insert into public.question_bank (mode, prompt_text, answer_key, payload) values
       ('twenty-questions', 'Which club did Mo Salah leave for Liverpool?', 'Roma', '{}'),
       ('twenty-questions', 'Who won Euro 2020?', 'Italy', '{}'),
-      ('twenty-questions', 'Which stadium do Tottenham play at?', 'Tottenham Hotspur Stadium', '{}'),
-      ('twenty-questions', 'Who is Arsenal''s record appearance maker?', 'David O''Leary', '{}'),
+      ('twenty-questions', 'Which stadium do Tottenham play at?', 'Tottenham Hotspur Stadium|Tottenham Stadium', '{}'),
+      ('twenty-questions', 'Who is Arsenal''s record appearance maker?', 'David O''Leary|O''Leary|Oleary', '{}'),
       ('twenty-questions', 'Which country does Luka Modric play for?', 'Croatia', '{}'),
-      ('twenty-questions', 'Who scored the Escape to Victory of modern finals: the 2005 Istanbul winner for Liverpool?', 'Jerzy Dudek', '{}'),
-      ('twenty-questions', 'Which club won the 2023 Champions League?', 'Manchester City', '{}'),
+      ('twenty-questions', 'Who scored the Escape to Victory of modern finals: the 2005 Istanbul winner for Liverpool?', 'Jerzy Dudek|Dudek', '{}'),
+      ('twenty-questions', 'Which club won the 2023 Champions League?', 'Manchester City|Man City', '{}'),
       ('twenty-questions', 'Who won the 2005 Ballon d''Or?', 'Ronaldinho', '{}'),
-      ('twenty-questions', 'Which club is nicknamed The Magpies?', 'Newcastle United', '{}'),
-      ('twenty-questions', 'Who managed Chelsea to the 2012 Champions League?', 'Di Matteo', '{}');
+      ('twenty-questions', 'Which club is nicknamed The Magpies?', 'Newcastle United|Newcastle', '{}'),
+      ('twenty-questions', 'Who managed Chelsea to the 2012 Champions League?', 'Di Matteo|Roberto Di Matteo', '{}');
   end if;
 end;
 $$;

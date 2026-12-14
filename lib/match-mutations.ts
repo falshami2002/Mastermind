@@ -111,19 +111,18 @@ async function saveState(
 
 async function pickNextQuestion(
   mode: GameModeId,
-  excludePrompt?: string
+  excludeIds: string[] = []
 ): Promise<QuestionBankRow | null> {
   const { data, error } = await admin().rpc("pick_questions", {
     p_mode: mode,
-    p_limit: 8,
+    p_limit: 24,
   });
   if (error) {
     throwMapped(error);
   }
   const rows = (data ?? []) as QuestionBankRow[];
-  const next =
-    rows.find((row) => row.prompt_text !== excludePrompt) ?? rows[0] ?? null;
-  return next;
+  const blocked = new Set(excludeIds);
+  return rows.find((row) => !blocked.has(row.id)) ?? null;
 }
 
 export async function startMatchForUser(input: {
@@ -246,7 +245,7 @@ export async function advanceMatchForUser(input: {
   try {
     const nextQuestion = await pickNextQuestion(
       internal.mode,
-      internal.prompt_text
+      internal.prompt_payload.used_question_ids ?? []
     );
     // Ensure totals stay consistent with mode defaults if DB row is odd.
     if (internal.question_total < 1) {

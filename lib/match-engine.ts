@@ -28,19 +28,45 @@ export function normalizeAnswer(value: string): string {
     .trim();
 }
 
+const WEAK_LAST_TOKENS = new Set([
+  "united",
+  "city",
+  "town",
+  "athletic",
+  "atletico",
+  "real",
+  "fc",
+  "cf",
+  "sc",
+  "ac",
+]);
+
+/**
+ * Exact normalized match, or pipe-aliases in the key (`Lionel Messi|Messi`).
+ * Single-token surnames are allowed only when that token is not a weak club word.
+ */
 export function answersMatch(submitted: string, key: string): boolean {
   const left = normalizeAnswer(submitted);
-  const right = normalizeAnswer(key);
-  if (!(left && right)) {
+  if (!left) {
     return false;
   }
-  if (left === right) {
-    return true;
-  }
-  // Allow surname-only when the key has multiple tokens.
-  const rightParts = right.split(" ");
-  if (rightParts.length > 1 && left === rightParts.at(-1)) {
-    return true;
+  const aliases = key
+    .split("|")
+    .map((part) => normalizeAnswer(part))
+    .filter(Boolean);
+  for (const alias of aliases) {
+    if (left === alias) {
+      return true;
+    }
+    const parts = alias.split(" ");
+    if (
+      parts.length > 1 &&
+      left === parts.at(-1) &&
+      !WEAK_LAST_TOKENS.has(left) &&
+      left.length >= 4
+    ) {
+      return true;
+    }
   }
   return false;
 }
@@ -109,7 +135,12 @@ export function applyQuestion(
   question: QuestionBankRow,
   index: number
 ): MatchRow {
-  const payload: MatchPromptPayload = { ...question.payload };
+  const priorUsed = match.prompt_payload.used_question_ids ?? [];
+  const payload: MatchPromptPayload = {
+    ...question.payload,
+    question_id: question.id,
+    used_question_ids: [...priorUsed, question.id],
+  };
   if (match.mode === "career-paths") {
     payload.revealed = 0;
   }
@@ -247,8 +278,11 @@ export function advanceAfterBetween(
   return applyQuestion(match, nextQuestion, nextIndex);
 }
 
-/** Host opens answering without a buzz (Lies / 20Q / WDYK turns). */
+/** Opens answering without a buzz (Lies / 20Q / WDYK only — not buzz modes). */
 export function openAnswerFor(match: MatchRow, playerId: string): MatchRow {
+  if (match.mode === "buzzer" || match.mode === "career-paths") {
+    throw new MatchEngineError("Use buzz for this mode.", 409);
+  }
   if (match.phase !== "open" && match.phase !== "prompt") {
     throw new MatchEngineError("Cannot open answers now.", 409);
   }

@@ -6,6 +6,16 @@ type MatchResponse = {
   error?: string;
 };
 
+export class MatchApiError extends Error {
+  match?: MatchPublic;
+
+  constructor(message: string, match?: MatchPublic) {
+    super(message);
+    this.name = "MatchApiError";
+    this.match = match;
+  }
+}
+
 async function readMatch(
   path: string,
   init?: RequestInit
@@ -19,7 +29,10 @@ async function readMatch(
   });
   const payload = (await response.json()) as MatchResponse;
   if (!(response.ok && payload.match)) {
-    throw new Error(payload.error || `Request failed (${response.status})`);
+    throw new MatchApiError(
+      payload.error || `Request failed (${response.status})`,
+      payload.match
+    );
   }
   return payload.match;
 }

@@ -29,6 +29,9 @@ export type MatchPromptPayload = {
   bid?: number;
   lives?: Record<string, number>;
   passes?: Record<string, number>;
+  /** Question bank ids already used this match (avoid repeats). */
+  used_question_ids?: string[];
+  question_id?: string;
 };
 
 /** Client-safe match snapshot (no answer key). */

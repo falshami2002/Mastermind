@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { FifaButton } from "@/app/components/fifa/FifaButton";
 import { FifaField } from "@/app/components/fifa/FifaField";
 import { Panel } from "@/app/components/fifa/Panel";
@@ -10,6 +10,8 @@ import {
   advanceMatch,
   answerMatch,
   buzzMatch,
+  getMatch,
+  MatchApiError,
   openMatchTurn,
   revealMatchCrest,
 } from "@/lib/match-api";
@@ -24,6 +26,26 @@ export function LiveMatchBoard({ initialMatch }: Props) {
   const [answer, setAnswer] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (match.status !== "active") {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      void getMatch(match.id)
+        .then((next) => {
+          setMatch((current) =>
+            next.version >= current.version ? next : current
+          );
+        })
+        .catch(() => {
+          // Keep local board if a poll fails.
+        });
+    }, 1500);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [match.id, match.status]);
 
   const mode = getGameMode(match.mode);
   const youId = match.your_player_id ?? null;
@@ -61,6 +83,9 @@ export function LiveMatchBoard({ initialMatch }: Props) {
       setMatch(next);
       setAnswer("");
     } catch (err) {
+      if (err instanceof MatchApiError && err.match) {
+        setMatch(err.match);
+      }
       setError(err instanceof Error ? err.message : "Match action failed.");
     } finally {
       setBusy(false);

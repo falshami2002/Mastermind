@@ -4,6 +4,7 @@ import {
   answersMatch,
   applyQuestion,
   claimBuzz,
+  openAnswerFor,
   submitAnswer,
 } from "@/lib/match-engine";
 import type { MatchRow, QuestionBankRow } from "@/lib/match-types";
@@ -51,9 +52,31 @@ function baseMatch(): MatchRow {
 
 describe("match engine", () => {
   it("normalizes answers and allows surnames", () => {
-    expect(answersMatch("messi", "Lionel Messi")).toBe(true);
+    expect(answersMatch("messi", "Lionel Messi|Messi")).toBe(true);
     expect(answersMatch("Lionel Messi", "lionel messi")).toBe(true);
     expect(answersMatch("Ronaldo", "Lionel Messi")).toBe(false);
+    expect(answersMatch("united", "Manchester United|Man United")).toBe(false);
+    expect(answersMatch("Man United", "Manchester United|Man United")).toBe(
+      true
+    );
+    expect(answersMatch("van dijk", "Virgil van Dijk|van Dijk")).toBe(true);
+    expect(answersMatch("oleary", "David O'Leary|O'Leary|Oleary")).toBe(true);
+  });
+
+  it("tracks used question ids and blocks open-turn on buzz modes", () => {
+    const first = applyQuestion(
+      baseMatch(),
+      {
+        id: "q1",
+        mode: "buzzer",
+        prompt_text: "Q1",
+        answer_key: "A",
+        payload: {},
+      },
+      0
+    );
+    expect(first.prompt_payload.used_question_ids).toEqual(["q1"]);
+    expect(() => openAnswerFor(first, "p1")).toThrow("Use buzz for this mode.");
   });
 
   it("buzz then correct answer scores", () => {
