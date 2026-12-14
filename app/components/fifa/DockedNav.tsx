@@ -57,7 +57,11 @@ export function DockedNav({ active = "home" }: DockedNavProps) {
   const [signingOut, setSigningOut] = useState(false);
 
   const primaryTabs = FIFA_NAV.filter(
-    (tab) => tab.id === "home" || tab.id === "play"
+    (tab) =>
+      tab.id === "home" ||
+      tab.id === "play" ||
+      tab.id === "modes" ||
+      tab.id === "profile"
   );
   const guestTabs = FIFA_NAV.filter(
     (tab) => tab.id === "login" || tab.id === "signup"

@@ -6,7 +6,9 @@ FIFA-inspired Next.js front end with Supabase-backed lobbies (replacing the earl
 
 - Next.js 15 (App Router) — lobby authorization and game rules live here
 - FIFA-inspired shared UI shell (`app/components/fifa/*`, `app/theme/fifa.ts`)
-- Supabase Auth + Postgres + Realtime (tables/reads; service role for writes)
+- Supabase Auth + Postgres + Realtime; lobby writes via Next.js → service-role RPCs
+- Mode catalogue UI at `/modes` (Lies, Buzzer, What Do You Know, 20 Questions, Career Paths)
+- Profile / form at `/profile` (local until match results are persisted)
 
 ## Setup
 
@@ -36,6 +38,10 @@ bun run dev
 Open `/dashboard` to create or join a lobby (sign-in required). Seats are bound to Auth users (`lobby_players.user_id`). Next.js authorizes the cookie user, then calls service-role RPCs with that `user_id` for atomic create/join/leave. Invite links stay public to browse. Without env vars, API routes return `503`.
 
 Auth: enable the Email provider under Authentication → Providers, then use `/signup` and `/login`.
+
+### Data API (PostgREST)
+
+**Keep the Supabase Data API enabled.** Server routes call `.rpc()` / `.from()` with `SUPABASE_SERVICE_ROLE_KEY` through PostgREST. Turning the Data API fully off breaks lobbies (Auth can still work). Lock down by keeping mutation RPCs **service_role only** (already in `schema.sql`). Browser lobby refresh uses `GET /api/lobby/:code`, not client `.from()`.
 
 ## API
 
