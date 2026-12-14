@@ -41,7 +41,9 @@ function turnChanged(previous: MatchPublic, next: MatchPublic): boolean {
   return (
     previous.question_index !== next.question_index ||
     previous.phase !== next.phase ||
-    previous.answering_player_id !== next.answering_player_id
+    previous.answering_player_id !== next.answering_player_id ||
+    // WDYK can return to the same player on the same question with a fresh clock.
+    previous.phase_ends_at !== next.phase_ends_at
   );
 }
 
@@ -126,7 +128,10 @@ export function LiveMatchBoard({ initialMatch }: Props) {
     void resolveMatchTimeout(match.id)
       .then((next) => {
         applyMatchSnapshot.current(next);
-        setError(null);
+        // Skip clearing errors if a newer deadline already superseded this call.
+        if (resolvingTimeoutFor.current === endsAt) {
+          setError(null);
+        }
       })
       .catch((err) => {
         if (err instanceof MatchApiError && err.match) {
