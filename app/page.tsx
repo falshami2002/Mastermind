@@ -9,11 +9,7 @@ import { useAuthUser } from "@/app/components/useAuthUser";
 import { FIFA_ART, FIFA_COLORS } from "@/app/theme/fifa";
 import { GAME_MODES } from "@/lib/game-modes";
 import type { PlayerStats } from "@/lib/player-stats";
-import {
-  defaultPlayerStats,
-  formString,
-  winRate,
-} from "@/lib/player-stats";
+import { defaultPlayerStats, formString, winRate } from "@/lib/player-stats";
 import { fetchMyProfileStats } from "@/lib/profile-api";
 
 type KickOffStatus = "guest" | "loading" | "ready" | "error";
