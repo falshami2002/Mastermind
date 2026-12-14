@@ -398,7 +398,11 @@ function DashboardContent() {
         setJoinCode(status.lobby.code);
         return;
       }
-      setQueueWaiting(status.waiting);
+      // Only confirm still-waiting. An empty {waiting:false,lobby:null}
+      // can be a race — keep the local wait + Realtime subscription.
+      if (status.waiting) {
+        setQueueWaiting(true);
+      }
     } catch {
       /* keep waiting; Realtime / fallback will retry */
     }

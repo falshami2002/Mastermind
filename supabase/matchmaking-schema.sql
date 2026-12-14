@@ -384,6 +384,9 @@ begin
     raise exception 'userId is required.' using errcode = '22023';
   end if;
 
+  -- Same lock as enqueue so lobby vs queue cannot tear mid-match.
+  perform pg_advisory_xact_lock(hashtextextended('matchmaking_queue', 0));
+
   v_lobby := public.my_active_lobby(p_user_id);
   if v_lobby is not null then
     delete from public.matchmaking_queue where user_id = p_user_id;
