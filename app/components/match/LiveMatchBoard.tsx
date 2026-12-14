@@ -37,6 +37,14 @@ function secondsLeft(endsAt: string | null, nowMs: number): number | null {
   return Math.max(0, Math.ceil((endsMs - nowMs) / 1000));
 }
 
+function turnChanged(previous: MatchPublic, next: MatchPublic): boolean {
+  return (
+    previous.question_index !== next.question_index ||
+    previous.phase !== next.phase ||
+    previous.answering_player_id !== next.answering_player_id
+  );
+}
+
 export function LiveMatchBoard({ initialMatch }: Props) {
   const [match, setMatch] = useState(initialMatch);
   const [answer, setAnswer] = useState("");
@@ -44,6 +52,17 @@ export function LiveMatchBoard({ initialMatch }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const resolvingTimeoutFor = useRef<string | null>(null);
+  const applyMatchSnapshot = useRef((next: MatchPublic) => {
+    setMatch((current) => {
+      if (next.version < current.version) {
+        return current;
+      }
+      if (turnChanged(current, next)) {
+        setAnswer("");
+      }
+      return next;
+    });
+  });
 
   useEffect(() => {
     if (match.status !== "active") {
@@ -52,9 +71,7 @@ export function LiveMatchBoard({ initialMatch }: Props) {
     const timer = window.setInterval(() => {
       void getMatch(match.id)
         .then((next) => {
-          setMatch((current) =>
-            next.version >= current.version ? next : current
-          );
+          applyMatchSnapshot.current(next);
         })
         .catch(() => {
           // Keep local board if a poll fails.
@@ -108,21 +125,12 @@ export function LiveMatchBoard({ initialMatch }: Props) {
     resolvingTimeoutFor.current = endsAt;
     void resolveMatchTimeout(match.id)
       .then((next) => {
-        setMatch((current) =>
-          next.version >= current.version ? next : current
-        );
-        // Only clear the draft if this deadline is still the one we resolved.
-        if (resolvingTimeoutFor.current === endsAt) {
-          setAnswer("");
-          setError(null);
-        }
+        applyMatchSnapshot.current(next);
+        setError(null);
       })
       .catch((err) => {
         if (err instanceof MatchApiError && err.match) {
-          const snapshot = err.match;
-          setMatch((current) =>
-            snapshot.version >= current.version ? snapshot : current
-          );
+          applyMatchSnapshot.current(err.match);
         }
         // Slow retry — avoid posting /timeout on every 100ms tick.
         window.setTimeout(() => {
@@ -179,14 +187,11 @@ export function LiveMatchBoard({ initialMatch }: Props) {
     setError(null);
     try {
       const next = await action();
-      setMatch(next);
+      applyMatchSnapshot.current(next);
       setAnswer("");
     } catch (err) {
       if (err instanceof MatchApiError && err.match) {
-        const snapshot = err.match;
-        setMatch((current) =>
-          snapshot.version >= current.version ? snapshot : current
-        );
+        applyMatchSnapshot.current(err.match);
       }
       setError(err instanceof Error ? err.message : "Match action failed.");
     } finally {
