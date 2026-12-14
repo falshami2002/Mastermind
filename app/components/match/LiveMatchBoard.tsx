@@ -90,6 +90,7 @@ export function LiveMatchBoard({ initialMatch }: Props) {
     if (match.status !== "active") {
       return;
     }
+    void refreshFromServer();
     const timer = window.setInterval(() => {
       void refreshFromServer();
     }, FALLBACK_POLL_MS);

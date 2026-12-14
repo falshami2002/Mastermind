@@ -99,6 +99,8 @@ export function useMatchRealtime({
             setError("Realtime subscription failed.");
           } else if (status === "SUBSCRIBED") {
             setError(null);
+            // Catch updates that landed while the socket was connecting.
+            wake();
           }
         });
       channelRef.current = channel;
