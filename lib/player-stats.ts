@@ -1,6 +1,6 @@
 /**
- * Local profile / form stats until match results are persisted in Postgres.
- * Safe to call from the browser only.
+ * Profile / form helpers. Persistence lives in Supabase (`player_stats`);
+ * guests see empty defaults and never write W/L locally.
  */
 
 export type MatchResultLetter = "W" | "D" | "L";
@@ -24,8 +24,8 @@ export type PlayerStats = {
   updatedAt: string;
 };
 
-const STORAGE_KEY = "mastermind.playerStats.v1";
 const MAX_FORM = 8;
+const LEGACY_STORAGE_KEY = "mastermind.playerStats.v1";
 
 function emptyModeRecord(): ModeRecord {
   return { played: 0, wins: 0, losses: 0 };
@@ -46,39 +46,16 @@ export function defaultPlayerStats(displayName = ""): PlayerStats {
   };
 }
 
-export function loadPlayerStats(): PlayerStats {
+/** Drop the old browser form cache; stats are server-side for signed-in users. */
+export function clearLegacyLocalStats(): void {
   if (typeof window === "undefined") {
-    return defaultPlayerStats();
+    return;
   }
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      return defaultPlayerStats();
-    }
-    const parsed = JSON.parse(raw) as Partial<PlayerStats>;
-    return {
-      ...defaultPlayerStats(),
-      ...parsed,
-      form: Array.isArray(parsed.form)
-        ? parsed.form.filter(
-            (letter): letter is MatchResultLetter =>
-              letter === "W" || letter === "D" || letter === "L"
-          )
-        : [],
-      byMode:
-        parsed.byMode && typeof parsed.byMode === "object" ? parsed.byMode : {},
-    };
+    window.localStorage.removeItem(LEGACY_STORAGE_KEY);
   } catch {
-    return defaultPlayerStats();
+    // Ignore quota / private-mode failures.
   }
-}
-
-export function savePlayerStats(stats: PlayerStats): PlayerStats {
-  const next = { ...stats, updatedAt: new Date().toISOString() };
-  if (typeof window !== "undefined") {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-  }
-  return next;
 }
 
 export function recordMatchResult(
@@ -119,7 +96,7 @@ export function recordMatchResult(
     };
   }
 
-  return savePlayerStats({
+  return {
     ...current,
     displayName: input.displayName?.trim() || current.displayName,
     played,
@@ -130,7 +107,8 @@ export function recordMatchResult(
     xp,
     level,
     byMode,
-  });
+    updatedAt: new Date().toISOString(),
+  };
 }
 
 export function winRate(stats: PlayerStats): number {
@@ -145,4 +123,60 @@ export function formString(stats: PlayerStats): string {
     return "—";
   }
   return stats.form.join("/");
+}
+
+export function parsePlayerStatsPayload(
+  payload: unknown,
+  fallbackName = ""
+): PlayerStats {
+  if (!payload || typeof payload !== "object") {
+    return defaultPlayerStats(fallbackName);
+  }
+  const row = payload as Record<string, unknown>;
+  const formRaw = row.form;
+  const form = Array.isArray(formRaw)
+    ? formRaw.filter(
+        (letter): letter is MatchResultLetter =>
+          letter === "W" || letter === "D" || letter === "L"
+      )
+    : [];
+
+  const byModeRaw = row.by_mode;
+  const byMode: Record<string, ModeRecord> = {};
+  if (byModeRaw && typeof byModeRaw === "object" && !Array.isArray(byModeRaw)) {
+    for (const [modeId, value] of Object.entries(
+      byModeRaw as Record<string, unknown>
+    )) {
+      if (!value || typeof value !== "object") {
+        continue;
+      }
+      const entry = value as Record<string, unknown>;
+      byMode[modeId] = {
+        played: Number(entry.played) || 0,
+        wins: Number(entry.wins) || 0,
+        losses: Number(entry.losses) || 0,
+      };
+    }
+  }
+
+  const displayName =
+    typeof row.display_name === "string" && row.display_name.trim()
+      ? row.display_name.trim()
+      : fallbackName;
+
+  return {
+    displayName,
+    level: Math.max(1, Number(row.level) || 1),
+    xp: Math.max(0, Number(row.xp) || 0),
+    played: Math.max(0, Number(row.played) || 0),
+    wins: Math.max(0, Number(row.wins) || 0),
+    losses: Math.max(0, Number(row.losses) || 0),
+    draws: Math.max(0, Number(row.draws) || 0),
+    form,
+    byMode,
+    updatedAt:
+      typeof row.updated_at === "string"
+        ? row.updated_at
+        : new Date(0).toISOString(),
+  };
 }

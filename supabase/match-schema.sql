@@ -66,7 +66,12 @@ set search_path = public
 as $$
 declare
   v_lobby_id uuid;
+  v_was_active boolean := false;
 begin
+  select status = 'active' into v_was_active
+  from public.matches
+  where id = old.match_id;
+
   update public.matches
   set buzz_player_id = case
         when buzz_player_id = old.id then null
@@ -82,6 +87,13 @@ begin
       updated_at = case when status = 'active' then now() else updated_at end
   where id = old.match_id
   returning lobby_id into v_lobby_id;
+
+  -- Award forfeit while both seats still exist (this row is mid-delete).
+  if coalesce(v_was_active, false)
+    and to_regprocedure('public.apply_finished_match_stats(uuid,uuid)') is not null
+  then
+    perform public.apply_finished_match_stats(old.match_id, old.user_id);
+  end if;
 
   if v_lobby_id is not null then
     update public.lobbies
@@ -495,6 +507,11 @@ begin
     set status = 'open'
     where id = v_match.lobby_id
       and status = 'in_progress';
+
+    -- Optional until profile-schema.sql is applied.
+    if to_regprocedure('public.apply_finished_match_stats(uuid,uuid)') is not null then
+      perform public.apply_finished_match_stats(v_match.id, null);
+    end if;
   end if;
 
   return public._match_public_payload(v_match, p_user_id);

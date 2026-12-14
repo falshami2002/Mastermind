@@ -2,44 +2,69 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { FifaButton } from "@/app/components/fifa/FifaButton";
 import { FifaShell } from "@/app/components/fifa/FifaShell";
 import { Panel } from "@/app/components/fifa/Panel";
 import { useAuthUser } from "@/app/components/useAuthUser";
 import { FIFA_ART, FIFA_COLORS } from "@/app/theme/fifa";
 import { GAME_MODES } from "@/lib/game-modes";
-import { loadPlayerSession } from "@/lib/player-session";
 import type { PlayerStats } from "@/lib/player-stats";
 import {
+  clearLegacyLocalStats,
   defaultPlayerStats,
   formString,
-  loadPlayerStats,
-  recordMatchResult,
-  savePlayerStats,
   winRate,
 } from "@/lib/player-stats";
+import { fetchMyProfileStats } from "@/lib/profile-api";
 
 export default function ProfilePage() {
   const { user, loading, displayName: authName } = useAuthUser();
   const [stats, setStats] = useState<PlayerStats>(defaultPlayerStats());
   const [ready, setReady] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const signedIn = Boolean(user);
 
   useEffect(() => {
-    const local = loadPlayerStats();
-    const session = loadPlayerSession();
-    const name =
-      local.displayName.trim() ||
-      authName ||
-      session.displayName ||
-      user?.email?.split("@")[0] ||
-      "";
-    const next =
-      name && name !== local.displayName
-        ? savePlayerStats({ ...local, displayName: name })
-        : local;
-    setStats(next);
-    setReady(true);
-  }, [authName, user?.email]);
+    clearLegacyLocalStats();
+  }, []);
+
+  useEffect(() => {
+    if (loading) {
+      return;
+    }
+    let cancelled = false;
+    if (!signedIn) {
+      setStats(defaultPlayerStats());
+      setError(null);
+      setReady(true);
+      return;
+    }
+    setReady(false);
+    void fetchMyProfileStats()
+      .then((next) => {
+        if (cancelled) {
+          return;
+        }
+        setStats({
+          ...next,
+          displayName: next.displayName || authName || "",
+        });
+        setError(null);
+        setReady(true);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) {
+          return;
+        }
+        setStats(defaultPlayerStats(authName));
+        setError(
+          err instanceof Error ? err.message : "Could not load profile stats."
+        );
+        setReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [signedIn, loading, authName]);
 
   const modeRows = useMemo(
     () =>
@@ -50,32 +75,8 @@ export default function ProfilePage() {
     [stats.byMode]
   );
 
-  function seedDemoForm() {
-    let next = stats;
-    next = recordMatchResult(next, {
-      result: "W",
-      modeId: "buzzer",
-      displayName: stats.displayName,
-    });
-    next = recordMatchResult(next, {
-      result: "L",
-      modeId: "career-paths",
-      displayName: stats.displayName,
-    });
-    next = recordMatchResult(next, {
-      result: "W",
-      modeId: "lies",
-      displayName: stats.displayName,
-    });
-    setStats(next);
-  }
-
-  function clearStats() {
-    const wiped = savePlayerStats(
-      defaultPlayerStats(stats.displayName || authName || "")
-    );
-    setStats(wiped);
-  }
+  const shownName =
+    (ready ? stats.displayName : authName) || (signedIn ? "PLAYER" : "GUEST");
 
   return (
     <FifaShell active="profile">
@@ -90,8 +91,8 @@ export default function ProfilePage() {
           className="mt-2 max-w-2xl text-sm"
           style={{ color: FIFA_COLORS.sub }}
         >
-          Form and mode splits stay on this device until match results are saved
-          to Supabase. Sign-in still identifies your lobby seats.
+          Wins, losses, and form save to your account when you finish a match
+          signed in. Guests can still play; they just will not keep a record.
         </p>
       </header>
 
@@ -107,10 +108,10 @@ export default function ProfilePage() {
             <div className="absolute inset-0 bg-gradient-to-t from-[#0F1319] via-[#0F1319]/70 to-transparent" />
             <div className="relative z-10 flex h-full flex-col justify-end p-6 md:p-8">
               <p className="text-[11px] tracking-[0.18em] text-white/55 uppercase">
-                {accountLabel(loading, Boolean(user))}
+                {accountLabel(loading, signedIn)}
               </p>
               <h2 className="fifa-display mt-1 text-4xl text-white">
-                {(ready ? stats.displayName : authName) || "PLAYER"}
+                {shownName}
               </h2>
               {user?.email ? (
                 <p className="mt-1 text-sm text-white/60">{user.email}</p>
@@ -119,7 +120,7 @@ export default function ProfilePage() {
                   className="mt-2 text-sm text-[var(--fifa-gold-1)] hover:underline"
                   href="/login?next=/profile"
                 >
-                  Sign in to bind lobbies
+                  Sign in to keep W/L and form
                 </Link>
               )}
             </div>
@@ -127,38 +128,60 @@ export default function ProfilePage() {
         </Panel>
 
         <Panel className="col-span-12 md:col-span-7" hoverLift={false}>
-          <div className="grid grid-cols-2 gap-4 p-6 md:grid-cols-4 md:p-8">
-            <StatBlock label="Level" value={String(stats.level)} />
-            <StatBlock label="XP" value={String(stats.xp)} />
-            <StatBlock label="Played" value={String(stats.played)} />
-            <StatBlock label="Win %" value={`${winRate(stats)}%`} />
-            <StatBlock
-              accent="success"
-              label="Wins"
-              value={String(stats.wins)}
-            />
-            <StatBlock
-              accent="danger"
-              label="Losses"
-              value={String(stats.losses)}
-            />
-            <StatBlock label="Draws" value={String(stats.draws)} />
-            <StatBlock label="Form" value={formString(stats)} wide />
-          </div>
-          <div className="flex flex-wrap gap-3 border-t border-white/10 px-6 py-4 md:px-8">
-            <FifaButton onClick={seedDemoForm} variant="ghost">
-              Seed demo form
-            </FifaButton>
-            <FifaButton onClick={clearStats} variant="ghost">
-              Clear local stats
-            </FifaButton>
-            <Link
-              className="inline-flex items-center px-3 text-xs tracking-[0.14em] text-[var(--fifa-gold-1)] uppercase hover:underline"
-              href="/modes"
-            >
-              Browse modes
-            </Link>
-          </div>
+          {signedIn || loading ? (
+            <>
+              <div className="grid grid-cols-2 gap-4 p-6 md:grid-cols-4 md:p-8">
+                <StatBlock label="Level" value={String(stats.level)} />
+                <StatBlock label="XP" value={String(stats.xp)} />
+                <StatBlock label="Played" value={String(stats.played)} />
+                <StatBlock label="Win %" value={`${winRate(stats)}%`} />
+                <StatBlock
+                  accent="success"
+                  label="Wins"
+                  value={String(stats.wins)}
+                />
+                <StatBlock
+                  accent="danger"
+                  label="Losses"
+                  value={String(stats.losses)}
+                />
+                <StatBlock label="Draws" value={String(stats.draws)} />
+                <StatBlock label="Form" value={formString(stats)} wide />
+              </div>
+              {error ? (
+                <p className="border-t border-white/10 px-6 py-3 text-sm text-[var(--fifa-danger)] md:px-8">
+                  {error}
+                </p>
+              ) : null}
+              <div className="flex flex-wrap gap-3 border-t border-white/10 px-6 py-4 md:px-8">
+                <Link
+                  className="inline-flex items-center px-3 text-xs tracking-[0.14em] text-[var(--fifa-gold-1)] uppercase hover:underline"
+                  href="/dashboard"
+                >
+                  Play a match
+                </Link>
+                <Link
+                  className="inline-flex items-center px-3 text-xs tracking-[0.14em] text-[var(--fifa-gold-1)] uppercase hover:underline"
+                  href="/modes"
+                >
+                  Browse modes
+                </Link>
+              </div>
+            </>
+          ) : (
+            <div className="p-6 md:p-8">
+              <p className="text-sm" style={{ color: FIFA_COLORS.sub }}>
+                No account stats yet. Sign in before you play so finished
+                matches count toward form and mode splits.
+              </p>
+              <Link
+                className="mt-4 inline-flex text-sm font-semibold tracking-[0.08em] text-[var(--fifa-gold-1)] uppercase hover:underline"
+                href="/login?next=/profile"
+              >
+                Sign in →
+              </Link>
+            </div>
+          )}
         </Panel>
 
         <Panel className="col-span-12" hoverLift={false}>
@@ -167,8 +190,9 @@ export default function ProfilePage() {
               BY MODE
             </h3>
             <p className="mt-1 text-sm" style={{ color: FIFA_COLORS.sub }}>
-              Splits fill in as matches complete. Demo seed writes sample rows
-              only on this browser.
+              {signedIn
+                ? "Splits update when a signed-in match finishes (or is forfeited on leave)."
+                : "Mode records appear after you sign in and finish matches."}
             </p>
             <div className="mt-5 overflow-x-auto">
               <table className="w-full min-w-[520px] text-left text-sm">

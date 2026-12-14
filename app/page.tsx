@@ -5,17 +5,25 @@ import { useEffect, useState } from "react";
 import { FifaShell } from "@/app/components/fifa/FifaShell";
 import { ModeCard } from "@/app/components/fifa/ModeCard";
 import { Panel } from "@/app/components/fifa/Panel";
+import { useAuthUser } from "@/app/components/useAuthUser";
 import { FIFA_ART, FIFA_COLORS } from "@/app/theme/fifa";
 import { GAME_MODES } from "@/lib/game-modes";
 import type { PlayerStats } from "@/lib/player-stats";
 import {
+  clearLegacyLocalStats,
   defaultPlayerStats,
   formString,
-  loadPlayerStats,
   winRate,
 } from "@/lib/player-stats";
+import { fetchMyProfileStats } from "@/lib/profile-api";
 
-function KickOffCard({ stats }: { stats: PlayerStats }) {
+function KickOffCard({
+  stats,
+  signedIn,
+}: {
+  stats: PlayerStats;
+  signedIn: boolean;
+}) {
   return (
     <Panel className="col-span-12 md:col-span-6">
       <Link className="block" href="/profile">
@@ -28,17 +36,23 @@ function KickOffCard({ stats }: { stats: PlayerStats }) {
             </span>
           </div>
           <div className="fifa-display mt-4 text-[56px] leading-none text-white">
-            {stats.wins}-{stats.losses}
+            {signedIn ? `${stats.wins}-${stats.losses}` : "—"}
           </div>
           <div className="mt-6 text-sm tracking-[0.14em] text-white/80 uppercase">
             Form
           </div>
-          <div className="mt-1 flex flex-wrap items-center gap-3 text-xs font-semibold text-white">
-            <span className="bg-black/30 px-2 py-0.5">▲ {stats.wins}</span>
-            <span className="bg-black/30 px-2 py-0.5">▼ {stats.losses}</span>
-            <span>{formString(stats)}</span>
-            <span className="text-white/50">{winRate(stats)}% WR</span>
-          </div>
+          {signedIn ? (
+            <div className="mt-1 flex flex-wrap items-center gap-3 text-xs font-semibold text-white">
+              <span className="bg-black/30 px-2 py-0.5">▲ {stats.wins}</span>
+              <span className="bg-black/30 px-2 py-0.5">▼ {stats.losses}</span>
+              <span>{formString(stats)}</span>
+              <span className="text-white/50">{winRate(stats)}% WR</span>
+            </div>
+          ) : (
+            <p className="mt-1 text-sm" style={{ color: FIFA_COLORS.sub }}>
+              Sign in to keep W/L and form across devices.
+            </p>
+          )}
           <p className="mt-4 text-[11px] tracking-[0.14em] text-[var(--fifa-gold-1)] uppercase">
             Open profile →
           </p>
@@ -124,18 +138,45 @@ function CatalogueCard() {
 }
 
 export default function HomePage() {
+  const { user, loading } = useAuthUser();
   const [stats, setStats] = useState<PlayerStats>(defaultPlayerStats());
+  const signedIn = Boolean(user);
 
   useEffect(() => {
-    setStats(loadPlayerStats());
+    clearLegacyLocalStats();
   }, []);
+
+  useEffect(() => {
+    if (loading) {
+      return;
+    }
+    if (!signedIn) {
+      setStats(defaultPlayerStats());
+      return;
+    }
+    let cancelled = false;
+    void fetchMyProfileStats()
+      .then((next) => {
+        if (!cancelled) {
+          setStats(next);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setStats(defaultPlayerStats());
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [signedIn, loading]);
 
   const featured = GAME_MODES.slice(0, 2);
 
   return (
     <FifaShell active="home">
       <main className="grid grid-cols-12 gap-5 pt-2">
-        <KickOffCard stats={stats} />
+        <KickOffCard signedIn={signedIn} stats={stats} />
         <CatalogueCard />
         {featured.map((mode) => (
           <div className="col-span-12 md:col-span-6" key={mode.id}>

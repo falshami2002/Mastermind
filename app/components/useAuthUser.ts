@@ -3,23 +3,8 @@
 import type { User } from "@supabase/supabase-js";
 import { useEffect, useState } from "react";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
+import { displayNameFromUser } from "@/lib/supabase/display-name";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
-
-export function displayNameFromUser(user: User | null): string {
-  if (!user) {
-    return "";
-  }
-  const meta = user.user_metadata;
-  const displayName =
-    typeof meta.display_name === "string" ? meta.display_name : "";
-  const username = typeof meta.username === "string" ? meta.username : "";
-  const fromMeta = displayName || username;
-  if (fromMeta.trim()) {
-    return fromMeta.trim();
-  }
-  const email = user.email ?? "";
-  return email.split("@")[0] || "";
-}
 
 export function useAuthUser() {
   const [user, setUser] = useState<User | null>(null);
