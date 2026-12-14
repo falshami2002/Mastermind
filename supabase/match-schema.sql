@@ -56,21 +56,9 @@ create table if not exists public.match_players (
 
 create index if not exists match_players_match_id_idx on public.match_players (match_id);
 
-alter table public.matches
-  drop constraint if exists matches_buzz_player_id_fkey;
-alter table public.matches
-  drop constraint if exists matches_answering_player_id_fkey;
-alter table public.matches
-  add constraint matches_buzz_player_id_fkey
-    foreign key (buzz_player_id) references public.match_players (id)
-    on delete set null;
-alter table public.matches
-  add constraint matches_answering_player_id_fkey
-    foreign key (answering_player_id) references public.match_players (id)
-    on delete set null;
-
--- Leaving a lobby cascades match_players; finish the match so it cannot block restarts.
-create or replace function public._finish_match_after_player_leave()
+-- Clear FKs + finish match BEFORE delete so we never double-update `matches`
+-- in one statement (ON DELETE SET NULL + AFTER trigger would conflict).
+create or replace function public._finish_match_before_player_leave()
 returns trigger
 language plpgsql
 security definer
@@ -80,14 +68,19 @@ declare
   v_lobby_id uuid;
 begin
   update public.matches
-  set status = 'finished',
-      phase = 'finished',
-      buzz_player_id = null,
-      answering_player_id = null,
-      version = version + 1,
-      updated_at = now()
+  set buzz_player_id = case
+        when buzz_player_id = old.id then null
+        else buzz_player_id
+      end,
+      answering_player_id = case
+        when answering_player_id = old.id then null
+        else answering_player_id
+      end,
+      status = case when status = 'active' then 'finished' else status end,
+      phase = case when status = 'active' then 'finished' else phase end,
+      version = case when status = 'active' then version + 1 else version end,
+      updated_at = case when status = 'active' then now() else updated_at end
   where id = old.match_id
-    and status = 'active'
   returning lobby_id into v_lobby_id;
 
   if v_lobby_id is not null then
@@ -102,10 +95,24 @@ end;
 $$;
 
 drop trigger if exists match_players_finish_match_on_leave on public.match_players;
-create trigger match_players_finish_match_on_leave
-  after delete on public.match_players
+drop trigger if exists match_players_finish_match_before_leave on public.match_players;
+create trigger match_players_finish_match_before_leave
+  before delete on public.match_players
   for each row
-  execute function public._finish_match_after_player_leave();
+  execute function public._finish_match_before_player_leave();
+
+alter table public.matches
+  drop constraint if exists matches_buzz_player_id_fkey;
+alter table public.matches
+  drop constraint if exists matches_answering_player_id_fkey;
+alter table public.matches
+  add constraint matches_buzz_player_id_fkey
+    foreign key (buzz_player_id) references public.match_players (id)
+    on delete set null;
+alter table public.matches
+  add constraint matches_answering_player_id_fkey
+    foreign key (answering_player_id) references public.match_players (id)
+    on delete set null;
 
 -- Realtime for live match boards.
 do $$
@@ -273,7 +280,7 @@ begin
 
   v_total := case p_mode
     when 'buzzer' then 10
-    when 'twenty-questions' then 20
+    when 'twenty-questions' then 10
     when 'career-paths' then 5
     when 'lies' then 5
     else 5
@@ -586,7 +593,8 @@ end;
 $$;
 
 -- Grants: service role only.
-revoke all on function public._finish_match_after_player_leave() from public, anon, authenticated;
+drop function if exists public._finish_match_after_player_leave();
+revoke all on function public._finish_match_before_player_leave() from public, anon, authenticated;
 revoke all on function public.start_match(uuid, uuid, text) from public, anon, authenticated;
 revoke all on function public.claim_buzz(uuid, uuid, integer) from public, anon, authenticated;
 revoke all on function public.save_match_state(uuid, uuid, integer, jsonb) from public, anon, authenticated;
@@ -625,12 +633,12 @@ begin
 
   if not exists (select 1 from public.question_bank where mode = 'career-paths') then
     insert into public.question_bank (mode, prompt_text, answer_key, payload) values
-      ('career-paths', 'Career path (active): Bondy → Monaco → PSG → Real Madrid', 'Kylian Mbappe|Mbappe', '{"activeOrRetired":"active","crests":["Bondy","Monaco","Paris Saint-Germain","Real Madrid"],"revealed":0}'),
-      ('career-paths', 'Career path (active): Bryne → Molde → Salzburg → Dortmund → Manchester City', 'Erling Haaland|Haaland', '{"activeOrRetired":"active","crests":["Bryne","Molde","Salzburg","Dortmund","Manchester City"],"revealed":0}'),
-      ('career-paths', 'Career path (active): Boavista → Novara → Udinese → Sampdoria → Sporting → Man United', 'Bruno Fernandes|Fernandes', '{"activeOrRetired":"active","crests":["Boavista","Novara","Udinese","Sampdoria","Sporting CP","Manchester United"],"revealed":0}'),
-      ('career-paths', 'Career path (retired): Monaco → Juventus → Arsenal → Barcelona → NY Red Bulls', 'Thierry Henry|Henry', '{"activeOrRetired":"retired","crests":["Monaco","Juventus","Arsenal","Barcelona","New York Red Bulls"],"revealed":0}'),
-      ('career-paths', 'Career path (active): Groningen → Celtic → Southampton → Liverpool', 'Virgil van Dijk|van Dijk|Van Dijk', '{"activeOrRetired":"active","crests":["Groningen","Celtic","Southampton","Liverpool"],"revealed":0}'),
-      ('career-paths', 'Career path (active): Hamburg → Leverkusen → Tottenham', 'Son Heung-min|Son|Heung-min Son', '{"activeOrRetired":"active","crests":["Hamburg","Leverkusen","Tottenham"],"revealed":0}');
+      ('career-paths', 'Active or retired: Active', 'Kylian Mbappe|Mbappe', '{"activeOrRetired":"active","crests":["Bondy","Monaco","Paris Saint-Germain","Real Madrid"],"revealed":0}'),
+      ('career-paths', 'Active or retired: Active', 'Erling Haaland|Haaland', '{"activeOrRetired":"active","crests":["Bryne","Molde","Salzburg","Dortmund","Manchester City"],"revealed":0}'),
+      ('career-paths', 'Active or retired: Active', 'Bruno Fernandes|Fernandes', '{"activeOrRetired":"active","crests":["Boavista","Novara","Udinese","Sampdoria","Sporting CP","Manchester United"],"revealed":0}'),
+      ('career-paths', 'Active or retired: Retired', 'Thierry Henry|Henry', '{"activeOrRetired":"retired","crests":["Monaco","Juventus","Arsenal","Barcelona","New York Red Bulls"],"revealed":0}'),
+      ('career-paths', 'Active or retired: Active', 'Virgil van Dijk|van Dijk|Van Dijk', '{"activeOrRetired":"active","crests":["Groningen","Celtic","Southampton","Liverpool"],"revealed":0}'),
+      ('career-paths', 'Active or retired: Active', 'Son Heung-min|Son|Heung-min Son', '{"activeOrRetired":"active","crests":["Hamburg","Leverkusen","Tottenham"],"revealed":0}');
   end if;
 
   if not exists (select 1 from public.question_bank where mode = 'lies') then

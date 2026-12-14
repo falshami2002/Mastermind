@@ -76,7 +76,8 @@ export function questionTotalForMode(mode: GameModeId): number {
     return 10;
   }
   if (mode === "twenty-questions") {
-    return 20;
+    // Match the seed pack size; grow this when the bank grows.
+    return 10;
   }
   if (mode === "career-paths") {
     return 5;

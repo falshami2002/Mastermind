@@ -121,8 +121,12 @@ async function pickNextQuestion(
     throwMapped(error);
   }
   const rows = (data ?? []) as QuestionBankRow[];
+  if (rows.length === 0) {
+    return null;
+  }
   const blocked = new Set(excludeIds);
-  return rows.find((row) => !blocked.has(row.id)) ?? null;
+  // Prefer unused ids; if the bank is smaller than the match length, reuse.
+  return rows.find((row) => !blocked.has(row.id)) ?? rows[0] ?? null;
 }
 
 export async function startMatchForUser(input: {

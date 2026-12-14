@@ -84,7 +84,10 @@ export function LiveMatchBoard({ initialMatch }: Props) {
       setAnswer("");
     } catch (err) {
       if (err instanceof MatchApiError && err.match) {
-        setMatch(err.match);
+        const snapshot = err.match;
+        setMatch((current) =>
+          snapshot.version >= current.version ? snapshot : current
+        );
       }
       setError(err instanceof Error ? err.message : "Match action failed.");
     } finally {
