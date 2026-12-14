@@ -17,6 +17,7 @@ import { FifaShell } from "@/app/components/fifa/FifaShell";
 import { Panel } from "@/app/components/fifa/Panel";
 import { useAuthUser } from "@/app/components/useAuthUser";
 import { useLobbyRealtime } from "@/app/components/useLobbyRealtime";
+import { useMatchmakingRealtime } from "@/app/components/useMatchmakingRealtime";
 import { FIFA_COLORS } from "@/app/theme/fifa";
 import type { GameModeId } from "@/lib/game-modes";
 import { GAME_MODES } from "@/lib/game-modes";
@@ -371,52 +372,43 @@ function DashboardContent() {
     };
   }, [lobbyIdForMatch, lobbyStatusForMatch, signedIn]);
 
-  // Waiting player polls status only — never re-enqueue (that would leave a
-  // lobby the partner just seated us into).
-  useEffect(() => {
+  const refreshMatchmakingStatus = useCallback(async () => {
     if (!(signedIn && queueWaiting && !activeLobby)) {
       return;
     }
-    let cancelled = false;
-    const tick = () => {
-      void getMatchmakingStatus()
-        .then((status) => {
-          if (cancelled) {
-            return;
-          }
-          if (status.lobby) {
-            const membership = membershipFromLobby(
-              status.lobby,
-              status.lobby.your_player_id
-            );
-            if (!membership) {
-              return;
-            }
-            setSession(
-              updatePlayerSession({
-                displayName,
-                userId: user?.id ?? null,
-                lobby: membership,
-              })
-            );
-            setActiveLobby(status.lobby);
-            setQueueWaiting(false);
-            setJoinCode(status.lobby.code);
-            return;
-          }
-          setQueueWaiting(status.waiting);
-        })
-        .catch(() => {
-          /* keep polling */
-        });
-    };
-    tick();
-    const id = window.setInterval(tick, 1200);
-    return () => {
-      cancelled = true;
-      window.clearInterval(id);
-    };
+    try {
+      const status = await getMatchmakingStatus();
+      if (status.lobby) {
+        const membership = membershipFromLobby(
+          status.lobby,
+          status.lobby.your_player_id
+        );
+        if (!membership) {
+          return;
+        }
+        setSession(
+          updatePlayerSession({
+            displayName,
+            userId: user?.id ?? null,
+            lobby: membership,
+          })
+        );
+        setActiveLobby(status.lobby);
+        setQueueWaiting(false);
+        setJoinCode(status.lobby.code);
+        return;
+      }
+      setQueueWaiting(status.waiting);
+    } catch {
+      /* keep waiting; Realtime / fallback will retry */
+    }
   }, [activeLobby, displayName, queueWaiting, signedIn, user?.id]);
+
+  useMatchmakingRealtime({
+    userId: user?.id ?? null,
+    enabled: Boolean(signedIn && queueWaiting && !activeLobby),
+    onRefresh: refreshMatchmakingStatus,
+  });
 
   const roster = players.length ? players : (shownLobby?.players ?? []);
 

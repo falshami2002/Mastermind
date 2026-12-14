@@ -62,8 +62,24 @@ create index if not exists matchmaking_queue_created_at_idx
   on public.matchmaking_queue (created_at asc);
 
 alter table public.matchmaking_queue enable row level security;
+alter table public.matchmaking_queue replica identity full;
+
 revoke all on table public.matchmaking_queue from public, anon, authenticated;
 grant select, insert, update, delete on table public.matchmaking_queue to service_role;
+-- Authenticated may SELECT only their own waiting row (Realtime wake on DELETE).
+grant select on table public.matchmaking_queue to authenticated;
+
+drop policy if exists matchmaking_queue_select_own on public.matchmaking_queue;
+create policy matchmaking_queue_select_own on public.matchmaking_queue
+  for select to authenticated
+  using (auth.uid() = user_id);
+
+do $$
+begin
+  alter publication supabase_realtime add table public.matchmaking_queue;
+exception
+  when duplicate_object then null;
+end $$;
 
 -- ---------------------------------------------------------------------------
 -- Lobby payload includes vote / series fields
