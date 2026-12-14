@@ -8,11 +8,11 @@ import { FifaButton } from "@/app/components/fifa/FifaButton";
 import { FifaField } from "@/app/components/fifa/FifaField";
 import { FifaShell } from "@/app/components/fifa/FifaShell";
 import { Panel } from "@/app/components/fifa/Panel";
-import { displayNameFromUser } from "@/app/components/useAuthUser";
 import { FIFA_COLORS } from "@/app/theme/fifa";
 import { seedDisplayNameIfEmpty } from "@/lib/player-session-seed";
 import { isSafeRelativePath } from "@/lib/safe-path";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
+import { displayNameFromUser } from "@/lib/supabase/display-name";
 import {
   isSupabaseConfigured,
   supabaseConfigErrorMessage,

@@ -41,22 +41,14 @@ drop index if exists public.lobby_players_lobby_id_client_id_idx;
 create unique index lobby_players_lobby_id_client_id_idx
   on public.lobby_players (lobby_id, client_id);
 
--- Pre-session rows cannot leave; remove them, then require client_id going forward.
-delete from public.lobby_players where client_id is null;
 alter table public.lobby_players
   alter column client_id set default gen_random_uuid();
-update public.lobby_players
-set client_id = gen_random_uuid()
-where client_id is null;
 alter table public.lobby_players
   alter column client_id set not null;
 
 -- Bind seats to Supabase Auth users (create/join/leave require a signed-in JWT).
 alter table public.lobby_players
   add column if not exists user_id uuid references auth.users (id) on delete cascade;
-
--- Guest/pre-auth rows cannot be left via Auth; clear them on migrate.
-delete from public.lobby_players where user_id is null;
 
 drop index if exists public.lobby_players_lobby_id_user_id_idx;
 create unique index lobby_players_lobby_id_user_id_idx
@@ -73,7 +65,7 @@ create unique index lobby_players_user_id_uidx
 create index if not exists lobby_players_lobby_id_idx
   on public.lobby_players (lobby_id);
 
--- Repair lobby after seats disappear outside leave_lobby (migrate wipe, auth.users cascade).
+-- Repair lobby after seats disappear outside leave_lobby (e.g. auth.users cascade).
 create or replace function public._repair_lobby(p_lobby_id uuid)
 returns void
 language plpgsql
@@ -155,20 +147,6 @@ create trigger lobby_players_after_delete
   after delete on public.lobby_players
   for each row
   execute function public._lobby_players_after_delete();
-
--- Close emptied lobbies / promote hosts after the migrate wipe above.
-do $$
-declare
-  r record;
-begin
-  for r in
-    select l.id
-    from public.lobbies l
-    where l.status is distinct from 'closed'
-  loop
-    perform public._repair_lobby(r.id);
-  end loop;
-end $$;
 
 -- DELETE payloads need full rows so Realtime filters on lobby_id still match.
 alter table public.lobbies replica identity full;

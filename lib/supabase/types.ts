@@ -172,6 +172,19 @@ export type Database = {
         };
         Returns: Record<string, unknown>;
       };
+      get_player_stats: {
+        Args: {
+          p_user_id: string;
+        };
+        Returns: Record<string, unknown>;
+      };
+      apply_finished_match_stats: {
+        Args: {
+          p_match_id: string;
+          p_forfeit_user_id?: string | null;
+        };
+        Returns: undefined;
+      };
     };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
