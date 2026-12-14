@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { normalizeDisplayName } from "@/lib/lobbies";
+import { ensureDisplayName } from "@/lib/display-names";
 import { createLobbyForUser, LobbyMutationError } from "@/lib/lobby-mutations";
 import { isUuid } from "@/lib/player-session";
 import {
@@ -36,7 +36,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
   }
 
-  const displayName = normalizeDisplayName(body.displayName ?? "");
+  const displayName = ensureDisplayName(body.displayName ?? "");
   const maxPlayers = Number(body.maxPlayers ?? 4);
   const clientId = body.clientId?.trim() ?? "";
 

@@ -30,14 +30,18 @@ export function POST(request: Request) {
         { status: 400 }
       );
     }
-    if (!isGameModeId(mode)) {
+    if (mode && !isGameModeId(mode)) {
       return NextResponse.json(
         { error: "Unknown game mode." },
         { status: 400 }
       );
     }
 
-    const match = await startMatchForUser({ userId, lobbyId, mode });
+    const match = await startMatchForUser({
+      userId,
+      lobbyId,
+      ...(mode ? { mode } : {}),
+    });
     return NextResponse.json({ match }, { status: 201 });
   });
 }

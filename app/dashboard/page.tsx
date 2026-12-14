@@ -17,6 +17,7 @@ import { FifaShell } from "@/app/components/fifa/FifaShell";
 import { Panel } from "@/app/components/fifa/Panel";
 import { useAuthUser } from "@/app/components/useAuthUser";
 import { useLobbyRealtime } from "@/app/components/useLobbyRealtime";
+import { useMatchmakingRealtime } from "@/app/components/useMatchmakingRealtime";
 import { FIFA_COLORS } from "@/app/theme/fifa";
 import type { GameModeId } from "@/lib/game-modes";
 import { GAME_MODES } from "@/lib/game-modes";
@@ -30,6 +31,20 @@ import {
 } from "@/lib/lobby-api";
 import { buildLobbyShareUrl, copyText } from "@/lib/lobby-share";
 import { getActiveMatchForLobby, startMatch } from "@/lib/match-api";
+import {
+  cancelMatchmaking,
+  castModeVote,
+  enqueueMatchmaking,
+  getMatchmakingStatus,
+  setSeriesModes,
+} from "@/lib/matchmaking-api";
+import {
+  modeDisplayName,
+  nextQueuedMode,
+  parseSeriesModes,
+  seriesLabel,
+  togglePlaylistMode,
+} from "@/lib/mode-votes";
 import type { PlayerSession } from "@/lib/player-session";
 import {
   clearLobbyMembership,
@@ -40,7 +55,8 @@ import {
 import { seedDisplayNameIfEmpty } from "@/lib/player-session-seed";
 import type { LobbyWithPlayers } from "@/lib/supabase/types";
 
-type Mode = "create" | "join";
+type PlayPath = "find" | "friend";
+type FriendMode = "create" | "join";
 
 const LOBBY_GONE_RE = /not found|404/iu;
 
@@ -67,7 +83,10 @@ function DashboardContent() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const codeFromUrl = normalizeLobbyCode(searchParams.get("code") ?? "");
-  const mode: Mode =
+  const pathFromUrl = searchParams.get("path");
+  const playPath: PlayPath =
+    pathFromUrl === "friend" || codeFromUrl.length >= 4 ? "friend" : "find";
+  const friendMode: FriendMode =
     searchParams.get("mode") === "join" || codeFromUrl.length >= 4
       ? "join"
       : "create";
@@ -85,9 +104,28 @@ function DashboardContent() {
   const loginHref = `/login?next=${encodeURIComponent(authNext)}`;
   const signupHref = `/signup?next=${encodeURIComponent(authNext)}`;
 
-  const setMode = useCallback(
-    (next: Mode) => {
+  const setPlayPath = useCallback(
+    (next: PlayPath) => {
       const params = new URLSearchParams(searchParams.toString());
+      params.set("path", next);
+      if (next === "find") {
+        params.delete("mode");
+        params.delete("code");
+      } else if (!params.get("mode")) {
+        params.set("mode", "create");
+      }
+      const query = params.toString();
+      router.replace(query ? `${pathname}?${query}` : pathname, {
+        scroll: false,
+      });
+    },
+    [pathname, router, searchParams]
+  );
+
+  const setFriendMode = useCallback(
+    (next: FriendMode) => {
+      const params = new URLSearchParams(searchParams.toString());
+      params.set("path", "friend");
       params.set("mode", next);
       if (next === "create") {
         params.delete("code");
@@ -109,9 +147,13 @@ function DashboardContent() {
   const [formError, setFormError] = useState<string | null>(null);
   const [shareStatus, setShareStatus] = useState<string | null>(null);
   const [selectedMode, setSelectedMode] = useState<GameModeId>("buzzer");
+  const [playlistDraft, setPlaylistDraft] = useState<GameModeId[]>([]);
   const [activeMatchId, setActiveMatchId] = useState<string | null>(null);
+  const [queueWaiting, setQueueWaiting] = useState(false);
   // Bumped on each restore start and on leave so stale getLobby results are ignored.
   const restoreGenerationRef = useRef(0);
+  // Bumped when Find match / cancel starts so stale status reads cannot clear a newer wait.
+  const queueStatusGenerationRef = useRef(0);
 
   const restoreSession = useCallback(async () => {
     if (authLoading) {
@@ -195,6 +237,35 @@ function DashboardContent() {
         const cleared = clearLobbyMembership();
         setSession(cleared);
         setActiveLobby(null);
+        // Resume an in-progress Find match wait across refresh.
+        try {
+          const status = await getMatchmakingStatus();
+          if (generation !== restoreGenerationRef.current) {
+            return;
+          }
+          if (status.lobby) {
+            const matched = membershipFromLobby(
+              status.lobby,
+              status.lobby.your_player_id
+            );
+            if (matched) {
+              setSession(
+                updatePlayerSession({
+                  displayName: current.displayName,
+                  userId: user.id,
+                  lobby: matched,
+                })
+              );
+              setActiveLobby(status.lobby);
+              setQueueWaiting(false);
+              setJoinCode(status.lobby.code);
+              return;
+            }
+          }
+          setQueueWaiting(Boolean(status.waiting));
+        } catch {
+          setQueueWaiting(false);
+        }
         return;
       }
 
@@ -216,6 +287,7 @@ function DashboardContent() {
       });
       setSession(next);
       setActiveLobby(lobby);
+      setQueueWaiting(false);
       const restoredCode = lobby.code;
       setJoinCode((prev) =>
         normalizeLobbyCode(prev).length >= 4 ? prev : restoredCode
@@ -301,6 +373,58 @@ function DashboardContent() {
       cancelled = true;
     };
   }, [lobbyIdForMatch, lobbyStatusForMatch, signedIn]);
+
+  const refreshMatchmakingStatus = useCallback(async () => {
+    if (!(signedIn && queueWaiting && !activeLobby)) {
+      return;
+    }
+    const generation = queueStatusGenerationRef.current;
+    try {
+      const status = await getMatchmakingStatus();
+      // Drop results from before Find match / cancel / leave bumped generation.
+      // Cancel reconciles its own fresh status read after that bump.
+      if (generation !== queueStatusGenerationRef.current) {
+        return;
+      }
+      if (status.lobby) {
+        const membership = membershipFromLobby(
+          status.lobby,
+          status.lobby.your_player_id
+        );
+        if (!membership) {
+          return;
+        }
+        // Invalidate peers that might still apply waiting:true after we seat.
+        queueStatusGenerationRef.current += 1;
+        setSession(
+          updatePlayerSession({
+            displayName,
+            userId: user?.id ?? null,
+            lobby: membership,
+          })
+        );
+        setActiveLobby(status.lobby);
+        setQueueWaiting(false);
+        setJoinCode(status.lobby.code);
+        return;
+      }
+      if (generation !== queueStatusGenerationRef.current) {
+        return;
+      }
+      // Status is read under the same queue lock as enqueue, so waiting:false
+      // with no lobby means we are truly not queued (e.g. cancelled).
+      setQueueWaiting(status.waiting);
+    } catch {
+      /* keep waiting; Realtime / fallback will retry */
+    }
+  }, [activeLobby, displayName, queueWaiting, signedIn, user?.id]);
+
+  useMatchmakingRealtime({
+    userId: user?.id ?? null,
+    enabled: Boolean(signedIn && queueWaiting && !activeLobby),
+    onRefresh: refreshMatchmakingStatus,
+  });
+
   const roster = players.length ? players : (shownLobby?.players ?? []);
 
   const you = useMemo(() => {
@@ -311,6 +435,48 @@ function DashboardContent() {
       roster.find((player) => player.id === session.lobby?.playerId) ?? null
     );
   }, [roster, session, shownLobby]);
+
+  const modeVotes = shownLobby?.mode_votes ?? {};
+  const queuedModes = shownLobby?.queued_modes ?? [];
+  const seriesIndex = shownLobby?.series_index ?? 0;
+  const seriesScores = shownLobby?.series_scores ?? {};
+  const needsSuddenDeath = Boolean(shownLobby?.needs_sudden_death);
+  const isPlaylistLobby = shownLobby?.series_style !== "votes";
+  const myVote = you ? modeVotes[you.id] : undefined;
+  const nextMode = nextQueuedMode(queuedModes, seriesIndex, needsSuddenDeath);
+  const seriesText = seriesLabel({
+    queuedModes,
+    seriesIndex,
+    needsSuddenDeath,
+  });
+  const canStartNext = Boolean(you?.is_host && nextMode && !activeMatchId);
+  const seriesComplete =
+    queuedModes.length >= 1 &&
+    seriesIndex >= queuedModes.length &&
+    !needsSuddenDeath;
+  const canEditModes =
+    !needsSuddenDeath && (seriesIndex === 0 || seriesComplete);
+
+  let voteButtonLabel = "Lock in vote";
+  if (busy) {
+    voteButtonLabel = "Saving…";
+  } else if (myVote && !seriesComplete) {
+    voteButtonLabel = `Update vote (${modeDisplayName(myVote)})`;
+  }
+
+  let startButtonLabel = `Start ${modeDisplayName(nextMode ?? "")}`;
+  if (busy) {
+    startButtonLabel = "Starting…";
+  } else if (needsSuddenDeath) {
+    startButtonLabel = "Start sudden death";
+  }
+
+  useEffect(() => {
+    if (!(shownLobby && isPlaylistLobby && canEditModes)) {
+      return;
+    }
+    setPlaylistDraft(parseSeriesModes(shownLobby.queued_modes));
+  }, [canEditModes, isPlaylistLobby, shownLobby]);
 
   useEffect(() => {
     if (!(session?.lobby && shownLobby && activeLobby)) {
@@ -428,7 +594,7 @@ function DashboardContent() {
 
   async function onLeave() {
     const lobbyId = activeLobby?.id ?? session?.lobby?.id;
-    if (!(session && lobbyId && signedIn)) {
+    if (!(session && signedIn)) {
       setFormError("Sign in to leave this lobby.");
       return;
     }
@@ -439,7 +605,20 @@ function DashboardContent() {
     setFormError(null);
     setShareStatus(null);
     try {
-      await leaveLobby(lobbyId, session.clientId);
+      if (queueWaiting) {
+        queueStatusGenerationRef.current += 1;
+        await cancelMatchmaking();
+        setQueueWaiting(false);
+      }
+      // If we matched while canceling the queue, leave that lobby too.
+      let leaveId = lobbyId ?? undefined;
+      if (!leaveId) {
+        const seated = await getMyActiveLobby();
+        leaveId = seated?.id;
+      }
+      if (leaveId) {
+        await leaveLobby(leaveId, session.clientId);
+      }
       const cleared = clearLobbyMembership();
       setSession(cleared);
       setActiveLobby(null);
@@ -462,12 +641,134 @@ function DashboardContent() {
     setBusy(true);
     setFormError(null);
     try {
-      const match = await startMatch(shownLobby.id, selectedMode);
+      const match = await startMatch(shownLobby.id);
       setActiveMatchId(match.id);
       router.push(`/match/${match.id}`);
     } catch (err) {
       setFormError(
         err instanceof Error ? err.message : "Could not start match."
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function applyMatchedLobby(next: LobbyWithPlayers) {
+    const membership = membershipFromLobby(next, next.your_player_id);
+    if (!membership) {
+      throw new Error("Matched but could not identify your player row.");
+    }
+    // Drop in-flight status reads that could set waiting:true after we seat.
+    queueStatusGenerationRef.current += 1;
+    setSession(
+      updatePlayerSession({
+        displayName,
+        userId: user?.id ?? null,
+        lobby: membership,
+      })
+    );
+    setActiveLobby(next);
+    setQueueWaiting(false);
+    setJoinCode(next.code);
+  }
+
+  async function onFindMatch() {
+    if (!(session && signedIn) || hasMembership || busy) {
+      return;
+    }
+    // Invalidate in-flight waiting:false from a prior cancel / DELETE wake.
+    // Always apply this enqueue's own result (busy prevents overlapping finds).
+    queueStatusGenerationRef.current += 1;
+    setBusy(true);
+    setFormError(null);
+    try {
+      const result = await enqueueMatchmaking(displayName, session.clientId);
+      if (result.lobby) {
+        await applyMatchedLobby(result.lobby);
+      } else {
+        setQueueWaiting(true);
+      }
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : "Could not find a match."
+      );
+      setQueueWaiting(false);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onCancelQueue() {
+    if (!signedIn || busy) {
+      return;
+    }
+    setBusy(true);
+    setFormError(null);
+    try {
+      await cancelMatchmaking();
+      // Partner may have seated us between the status wake and this cancel.
+      let seated: LobbyWithPlayers | null = null;
+      try {
+        const status = await getMatchmakingStatus();
+        seated = status.lobby;
+      } catch {
+        try {
+          seated = await getMyActiveLobby();
+        } catch {
+          seated = null;
+        }
+      }
+      if (seated) {
+        await applyMatchedLobby(seated);
+        return;
+      }
+      // Confirmed not seated — invalidate stale waiting:true refreshes, then leave UI.
+      queueStatusGenerationRef.current += 1;
+      setQueueWaiting(false);
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : "Could not leave the queue."
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onCastVote() {
+    if (!(shownLobby && session && you && signedIn)) {
+      return;
+    }
+    setBusy(true);
+    setFormError(null);
+    try {
+      const next = await castModeVote(shownLobby.id, selectedMode);
+      setActiveLobby(next);
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : "Could not save mode vote."
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onSavePlaylist() {
+    if (!(shownLobby && session && you && signedIn)) {
+      return;
+    }
+    if (playlistDraft.length < 1) {
+      setFormError("Pick at least one game mode.");
+      return;
+    }
+    setBusy(true);
+    setFormError(null);
+    try {
+      const next = await setSeriesModes(shownLobby.id, playlistDraft);
+      setActiveLobby(next);
+      setPlaylistDraft(parseSeriesModes(next.queued_modes));
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : "Could not save series modes."
       );
     } finally {
       setBusy(false);
@@ -530,8 +831,9 @@ function DashboardContent() {
           HEAD TO HEAD
         </h1>
         <p className="mt-2 max-w-xl text-sm text-[var(--fifa-sub)]">
-          Sign in to create or join. Your seat is tied to your account; refresh
-          keeps you in the room until you leave.
+          Find a match in the shared queue, or invite a friend and pick any
+          modes for your series. Queue games: each of you votes one mode. A
+          points tie goes to sudden-death Buzzer until someone scores.
         </p>
         <p className="mt-3 text-xs tracking-[0.14em] uppercase">
           <Link
@@ -567,7 +869,7 @@ function DashboardContent() {
               label="Display name"
               maxLength={24}
               onChange={(event) => persistName(event.target.value)}
-              placeholder="e.g. Firas"
+              placeholder="Guest4821"
               value={displayName}
             />
             {session ? (
@@ -580,7 +882,7 @@ function DashboardContent() {
 
         <Panel className="col-span-12 lg:col-span-4" hoverLift={false}>
           <div className="flex flex-col gap-5 p-6 md:p-7">
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-col gap-3">
               <div>
                 <h2 className="fifa-display text-2xl tracking-[0.08em] text-white">
                   LOBBY
@@ -588,44 +890,74 @@ function DashboardContent() {
                 <p className="mt-1 text-sm text-[var(--fifa-sub)]">
                   {(() => {
                     if (activeLobby) {
-                      return "You are in a lobby. Leave to create or join another.";
+                      return "You are in a lobby. Leave to find or invite again.";
+                    }
+                    if (queueWaiting) {
+                      return "Searching the shared queue…";
                     }
                     if (pendingMembership) {
                       return `Saved seat in ${session?.lobby?.code ?? "lobby"} could not be restored.`;
                     }
                     if (!signedIn) {
-                      return "Sign in to claim a seat in a lobby.";
+                      return "Sign in to find a match or play a friend.";
                     }
-                    return "Create a room or enter a code.";
+                    return "One shared queue — or invite a friend with a code.";
                   })()}
                 </p>
               </div>
-              {hasMembership || !signedIn ? null : (
+              {hasMembership || queueWaiting || !signedIn ? null : (
                 <div className="flex overflow-hidden border border-white/15">
                   <button
-                    className={`px-3 py-1.5 text-[11px] font-semibold tracking-[0.14em] uppercase ${
-                      mode === "create"
+                    className={`flex-1 px-3 py-1.5 text-[11px] font-semibold tracking-[0.14em] uppercase ${
+                      playPath === "find"
                         ? "bg-[var(--fifa-gold-1)] text-black"
                         : "bg-black/30 text-white/70 hover:text-white"
                     }`}
-                    onClick={() => setMode("create")}
+                    onClick={() => setPlayPath("find")}
+                    type="button"
+                  >
+                    Find match
+                  </button>
+                  <button
+                    className={`flex-1 px-3 py-1.5 text-[11px] font-semibold tracking-[0.14em] uppercase ${
+                      playPath === "friend"
+                        ? "bg-[var(--fifa-gold-1)] text-black"
+                        : "bg-black/30 text-white/70 hover:text-white"
+                    }`}
+                    onClick={() => setPlayPath("friend")}
+                    type="button"
+                  >
+                    Play a friend
+                  </button>
+                </div>
+              )}
+              {playPath === "friend" &&
+              !(hasMembership || queueWaiting || !signedIn) ? (
+                <div className="flex overflow-hidden border border-white/15">
+                  <button
+                    className={`flex-1 px-3 py-1.5 text-[11px] font-semibold tracking-[0.14em] uppercase ${
+                      friendMode === "create"
+                        ? "bg-[var(--fifa-gold-1)] text-black"
+                        : "bg-black/30 text-white/70 hover:text-white"
+                    }`}
+                    onClick={() => setFriendMode("create")}
                     type="button"
                   >
                     Create
                   </button>
                   <button
-                    className={`px-3 py-1.5 text-[11px] font-semibold tracking-[0.14em] uppercase ${
-                      mode === "join"
+                    className={`flex-1 px-3 py-1.5 text-[11px] font-semibold tracking-[0.14em] uppercase ${
+                      friendMode === "join"
                         ? "bg-[var(--fifa-gold-1)] text-black"
                         : "bg-black/30 text-white/70 hover:text-white"
                     }`}
-                    onClick={() => setMode("join")}
+                    onClick={() => setFriendMode("join")}
                     type="button"
                   >
                     Join
                   </button>
                 </div>
-              )}
+              ) : null}
             </div>
 
             {authLoading ? (
@@ -699,7 +1031,45 @@ function DashboardContent() {
               </div>
             ) : null}
 
-            {signedIn && !(hasMembership || restoring) && mode === "create" ? (
+            {signedIn &&
+            !(hasMembership || restoring || queueWaiting) &&
+            playPath === "find" ? (
+              <div className="flex flex-col gap-4">
+                <p className="text-sm text-[var(--fifa-sub)]">
+                  Join the shared queue. When someone else is waiting, you both
+                  land in a 2-seat lobby — then each pick a mode.
+                </p>
+                <FifaButton
+                  disabled={busy || displayName.trim().length < 2}
+                  onClick={() => void onFindMatch()}
+                  type="button"
+                  variant="solid"
+                >
+                  {busy ? "Working…" : "Find match"}
+                </FifaButton>
+              </div>
+            ) : null}
+
+            {signedIn && queueWaiting && !activeLobby ? (
+              <div className="flex flex-col gap-4">
+                <p className="text-sm text-[var(--fifa-sub)]">
+                  Waiting for an opponent…
+                </p>
+                <FifaButton
+                  disabled={busy}
+                  onClick={() => void onCancelQueue()}
+                  type="button"
+                  variant="ghost"
+                >
+                  {busy ? "Working…" : "Cancel"}
+                </FifaButton>
+              </div>
+            ) : null}
+
+            {signedIn &&
+            !(hasMembership || restoring || queueWaiting) &&
+            playPath === "friend" &&
+            friendMode === "create" ? (
               <form className="flex flex-col gap-4" onSubmit={onCreate}>
                 <p className="text-sm text-[var(--fifa-sub)]">
                   Hosts get a shareable code after the lobby opens.
@@ -714,7 +1084,10 @@ function DashboardContent() {
               </form>
             ) : null}
 
-            {signedIn && !(hasMembership || restoring) && mode === "join" ? (
+            {signedIn &&
+            !(hasMembership || restoring || queueWaiting) &&
+            playPath === "friend" &&
+            friendMode === "join" ? (
               <form className="flex flex-col gap-4" onSubmit={onJoin}>
                 <FifaField
                   className="tracking-[0.2em] uppercase"
@@ -821,39 +1194,136 @@ function DashboardContent() {
                   </Link>
                 ) : null}
 
-                {you?.is_host && roster.length === 2 && !activeMatchId ? (
+                {roster.length === 2 && !activeMatchId ? (
                   <div className="flex flex-col gap-3 border border-white/10 bg-black/20 p-3">
-                    <label className="text-[11px] tracking-[0.14em] text-white/55 uppercase">
-                      Start 1v1 mode
-                      <select
-                        className="mt-2 w-full border border-white/20 bg-[#141820] px-3 py-2 text-sm tracking-normal text-white normal-case"
-                        onChange={(event) =>
-                          setSelectedMode(event.target.value as GameModeId)
-                        }
-                        value={selectedMode}
+                    {seriesText ? (
+                      <p className="text-xs tracking-[0.08em] text-[var(--fifa-gold-1)] uppercase">
+                        {seriesText}
+                      </p>
+                    ) : (
+                      <p className="text-xs text-white/55">
+                        {isPlaylistLobby
+                          ? "Pick any modes to include. You play them in order. A points tie → sudden-death Buzzer until someone scores."
+                          : "Each player votes for one mode. You play both in join order. A points tie → sudden-death Buzzer until someone scores."}
+                      </p>
+                    )}
+
+                    {Object.keys(seriesScores).length > 0 ? (
+                      <p className="text-[11px] tracking-[0.12em] text-white/55 uppercase">
+                        Series points{" "}
+                        {roster
+                          .map(
+                            (player) =>
+                              `${player.display_name} ${seriesScores[player.id] ?? 0}`
+                          )
+                          .join(" · ")}
+                      </p>
+                    ) : null}
+
+                    {isPlaylistLobby && canEditModes ? (
+                      <fieldset className="flex flex-col gap-2">
+                        <legend className="text-[11px] tracking-[0.14em] text-white/55 uppercase">
+                          Series modes
+                        </legend>
+                        {GAME_MODES.map((gameMode) => {
+                          const checked = playlistDraft.includes(gameMode.id);
+                          return (
+                            <label
+                              className="flex items-center gap-2 text-sm text-white/85 normal-case"
+                              key={gameMode.id}
+                            >
+                              <input
+                                checked={checked}
+                                className="accent-[var(--fifa-gold-1)]"
+                                disabled={busy || !you}
+                                onChange={() =>
+                                  setPlaylistDraft((current) =>
+                                    togglePlaylistMode(current, gameMode.id)
+                                  )
+                                }
+                                type="checkbox"
+                              />
+                              {gameMode.name}
+                            </label>
+                          );
+                        })}
+                        <FifaButton
+                          disabled={busy || !you || playlistDraft.length < 1}
+                          onClick={() => void onSavePlaylist()}
+                          type="button"
+                          variant="ghost"
+                        >
+                          {busy ? "Saving…" : "Save series modes"}
+                        </FifaButton>
+                      </fieldset>
+                    ) : null}
+
+                    {!isPlaylistLobby && canEditModes ? (
+                      <>
+                        <label className="text-[11px] tracking-[0.14em] text-white/55 uppercase">
+                          Your mode vote
+                          <select
+                            className="mt-2 w-full border border-white/20 bg-[#141820] px-3 py-2 text-sm tracking-normal text-white normal-case"
+                            disabled={busy}
+                            onChange={(event) =>
+                              setSelectedMode(event.target.value as GameModeId)
+                            }
+                            value={selectedMode}
+                          >
+                            {GAME_MODES.map((gameMode) => (
+                              <option key={gameMode.id} value={gameMode.id}>
+                                {gameMode.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <FifaButton
+                          disabled={busy || !you}
+                          onClick={() => void onCastVote()}
+                          type="button"
+                          variant="ghost"
+                        >
+                          {voteButtonLabel}
+                        </FifaButton>
+                      </>
+                    ) : null}
+
+                    {seriesComplete ? (
+                      <p className="text-xs text-white/55">
+                        {isPlaylistLobby
+                          ? "Series finished. Pick modes again for another run."
+                          : "Series finished. Vote again to play two more modes."}
+                      </p>
+                    ) : null}
+
+                    {canStartNext ? (
+                      <FifaButton
+                        disabled={busy}
+                        onClick={() => void onStartMatch()}
+                        type="button"
+                        variant="solid"
                       >
-                        {GAME_MODES.map((gameMode) => (
-                          <option key={gameMode.id} value={gameMode.id}>
-                            {gameMode.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <FifaButton
-                      disabled={busy}
-                      onClick={() => void onStartMatch()}
-                      type="button"
-                      variant="solid"
-                    >
-                      {busy ? "Starting…" : "Start match"}
-                    </FifaButton>
+                        {startButtonLabel}
+                      </FifaButton>
+                    ) : null}
+
+                    {!you?.is_host && nextMode && !needsSuddenDeath ? (
+                      <p className="text-xs text-white/45">
+                        Waiting for host to start {modeDisplayName(nextMode)}.
+                      </p>
+                    ) : null}
+
+                    {!you?.is_host && needsSuddenDeath ? (
+                      <p className="text-xs text-white/45">
+                        Waiting for host to start sudden death.
+                      </p>
+                    ) : null}
                   </div>
                 ) : null}
 
-                {you?.is_host && roster.length !== 2 && !activeMatchId ? (
+                {roster.length !== 2 && !activeMatchId ? (
                   <p className="text-xs text-white/45">
-                    Invite exactly one friend (2 seats) to start a quickplay
-                    match.
+                    Need exactly two seats to pick modes and start.
                   </p>
                 ) : null}
 
@@ -862,6 +1332,7 @@ function DashboardContent() {
                     const isYou = Boolean(
                       session?.lobby && player.id === session.lobby.playerId
                     );
+                    const vote = modeVotes[player.id];
                     return (
                       <li
                         className="flex items-center justify-between gap-3 border border-white/10 bg-black/25 px-3 py-2"
@@ -872,6 +1343,11 @@ function DashboardContent() {
                           {isYou ? (
                             <span className="ml-2 text-[10px] tracking-[0.16em] text-[var(--fifa-gold-1)] uppercase">
                               You
+                            </span>
+                          ) : null}
+                          {vote ? (
+                            <span className="ml-2 text-[10px] tracking-[0.12em] text-white/45 uppercase">
+                              {modeDisplayName(vote)}
                             </span>
                           ) : null}
                         </span>
@@ -887,7 +1363,7 @@ function DashboardContent() {
               </>
             ) : (
               <p className="mt-4 text-sm text-white/45">
-                Create or join a lobby to see players here.
+                Find a match or invite a friend to see players here.
               </p>
             )}
 

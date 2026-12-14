@@ -22,6 +22,7 @@ export function mapRpcError(error: RpcLikeError): {
   }
   if (
     lowered.includes("already in this lobby") ||
+    lowered.includes("already taken") ||
     lowered.includes("cannot be joined") ||
     lowered.includes("lobby is full") ||
     error.code === "P0001" ||

@@ -102,6 +102,12 @@ begin
       and status = 'in_progress';
   end if;
 
+  if coalesce(v_was_active, false)
+    and to_regprocedure('public._after_match_finished(uuid)') is not null
+  then
+    perform public._after_match_finished(old.match_id);
+  end if;
+
   return old;
 end;
 $$;
@@ -593,6 +599,11 @@ begin
     -- Optional until profile-schema.sql is applied.
     if to_regprocedure('public.apply_finished_match_stats(uuid,uuid)') is not null then
       perform public.apply_finished_match_stats(v_match.id, null);
+    end if;
+
+    -- Optional until matchmaking-schema.sql is applied (series scores / sudden death).
+    if to_regprocedure('public._after_match_finished(uuid)') is not null then
+      perform public._after_match_finished(v_match.id);
     end if;
   end if;
 

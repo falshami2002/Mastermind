@@ -1,4 +1,5 @@
-import { normalizeDisplayName, normalizeLobbyCode } from "@/lib/lobbies";
+import { ensureDisplayName } from "@/lib/display-names";
+import { normalizeLobbyCode } from "@/lib/lobbies";
 import { mapRpcError, mapRpcResultPayload } from "@/lib/supabase/rpc";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type { LeaveLobbyResult, LobbyWithPlayers } from "@/lib/supabase/types";
@@ -32,7 +33,7 @@ export async function createLobbyForUser(input: {
   clientId: string;
   maxPlayers: number;
 }): Promise<LobbyWithPlayers> {
-  const displayName = normalizeDisplayName(input.displayName);
+  const displayName = ensureDisplayName(input.displayName);
   const { data, error } = await adminClient().rpc("create_lobby", {
     p_user_id: input.userId,
     p_display_name: displayName,
@@ -54,7 +55,7 @@ export async function joinLobbyForUser(input: {
   clientId: string;
 }): Promise<LobbyWithPlayers> {
   const code = normalizeLobbyCode(input.code);
-  const displayName = normalizeDisplayName(input.displayName);
+  const displayName = ensureDisplayName(input.displayName);
   const { data, error } = await adminClient().rpc("join_lobby_by_code", {
     p_user_id: input.userId,
     p_code: code,

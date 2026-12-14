@@ -37,6 +37,8 @@ export type MatchPromptPayload = {
   /** Question bank ids already used this match (avoid repeats). */
   used_question_ids?: string[];
   question_id?: string;
+  /** One-question Buzzer tiebreaker after a tied two-mode series. */
+  sudden_death?: boolean;
 };
 
 /** Client-safe match snapshot (no answer key). */

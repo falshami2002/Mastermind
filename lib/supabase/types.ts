@@ -7,6 +7,18 @@ export type Lobby = {
   status: LobbyStatus;
   max_players: number;
   created_at: string;
+  /** lobby_player.id → mode id */
+  mode_votes?: Record<string, string>;
+  /** Join-order modes once both seats voted */
+  queued_modes?: string[];
+  /** How many series matches have been started (0..2 modes, 3 = sudden death) */
+  series_index?: number;
+  /** Cumulative series points by lobby_player.id */
+  series_scores?: Record<string, number>;
+  /** Tied on points — keep Buzzer sudden death until someone scores */
+  needs_sudden_death?: boolean;
+  /** votes = Find match dual pick; playlist = friend multi-mode series */
+  series_style?: "votes" | "playlist";
 };
 
 export type LobbyPlayer = {
@@ -184,6 +196,50 @@ export type Database = {
           p_forfeit_user_id?: string | null;
         };
         Returns: undefined;
+      };
+      enqueue_matchmaking: {
+        Args: {
+          p_user_id: string;
+          p_display_name: string;
+          p_client_id?: string;
+        };
+        Returns: {
+          matched: boolean;
+          waiting: boolean;
+          lobby: LobbyWithPlayers | null;
+        };
+      };
+      cancel_matchmaking: {
+        Args: {
+          p_user_id: string;
+        };
+        Returns: { waiting: boolean };
+      };
+      get_matchmaking_status: {
+        Args: {
+          p_user_id: string;
+        };
+        Returns: {
+          matched: boolean;
+          waiting: boolean;
+          lobby: LobbyWithPlayers | null;
+        };
+      };
+      cast_mode_vote: {
+        Args: {
+          p_user_id: string;
+          p_lobby_id: string;
+          p_mode: string;
+        };
+        Returns: LobbyWithPlayers;
+      };
+      set_series_modes: {
+        Args: {
+          p_user_id: string;
+          p_lobby_id: string;
+          p_modes: string[];
+        };
+        Returns: LobbyWithPlayers;
       };
     };
     Enums: Record<string, never>;

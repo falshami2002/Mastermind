@@ -137,15 +137,16 @@ async function pickNextQuestion(
 export async function startMatchForUser(input: {
   userId: string;
   lobbyId: string;
-  mode: string;
+  /** Optional; when set must match the next queued vote. Queue drives the mode. */
+  mode?: string;
 }): Promise<MatchPublic> {
-  if (!isGameModeId(input.mode)) {
+  if (input.mode?.trim() && !isGameModeId(input.mode)) {
     throw new MatchMutationError("Unknown game mode.", 400);
   }
   const { data, error } = await admin().rpc("start_match", {
     p_user_id: input.userId,
     p_lobby_id: input.lobbyId,
-    p_mode: input.mode,
+    p_mode: input.mode?.trim() || "",
   });
   if (error) {
     throwMapped(error);
