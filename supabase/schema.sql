@@ -3,6 +3,7 @@
 -- Authorization: Next.js checks the cookie user, then calls service-role RPCs
 -- with that user id (p_user_id). RPCs provide locks + single-transaction writes.
 -- Safe to re-run: uses IF NOT EXISTS / CREATE OR REPLACE / drop-then-create.
+-- Then run supabase/match-schema.sql for matches, question bank, and match RPCs.
 
 create extension if not exists "pgcrypto";
 

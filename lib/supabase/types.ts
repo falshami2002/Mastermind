@@ -120,6 +120,58 @@ export type Database = {
         };
         Returns: LobbyWithPlayers | null;
       };
+      start_match: {
+        Args: {
+          p_user_id: string;
+          p_lobby_id: string;
+          p_mode: string;
+        };
+        Returns: Record<string, unknown>;
+      };
+      claim_buzz: {
+        Args: {
+          p_user_id: string;
+          p_match_id: string;
+          p_expected_version: number;
+        };
+        Returns: Record<string, unknown>;
+      };
+      save_match_state: {
+        Args: {
+          p_user_id: string;
+          p_match_id: string;
+          p_expected_version: number;
+          p_state: Record<string, unknown>;
+        };
+        Returns: Record<string, unknown>;
+      };
+      get_match: {
+        Args: {
+          p_user_id: string;
+          p_match_id: string;
+        };
+        Returns: Record<string, unknown>;
+      };
+      get_active_match_for_lobby: {
+        Args: {
+          p_user_id: string;
+          p_lobby_id: string;
+        };
+        Returns: Record<string, unknown> | null;
+      };
+      pick_questions: {
+        Args: {
+          p_mode: string;
+          p_limit: number;
+        };
+        Returns: Record<string, unknown>[];
+      };
+      load_match_internal: {
+        Args: {
+          p_match_id: string;
+        };
+        Returns: Record<string, unknown>;
+      };
     };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
