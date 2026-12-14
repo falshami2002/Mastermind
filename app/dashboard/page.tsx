@@ -234,6 +234,35 @@ function DashboardContent() {
         const cleared = clearLobbyMembership();
         setSession(cleared);
         setActiveLobby(null);
+        // Resume an in-progress Find match wait across refresh.
+        try {
+          const status = await getMatchmakingStatus();
+          if (generation !== restoreGenerationRef.current) {
+            return;
+          }
+          if (status.lobby) {
+            const matched = membershipFromLobby(
+              status.lobby,
+              status.lobby.your_player_id
+            );
+            if (matched) {
+              setSession(
+                updatePlayerSession({
+                  displayName: current.displayName,
+                  userId: user.id,
+                  lobby: matched,
+                })
+              );
+              setActiveLobby(status.lobby);
+              setQueueWaiting(false);
+              setJoinCode(status.lobby.code);
+              return;
+            }
+          }
+          setQueueWaiting(Boolean(status.waiting));
+        } catch {
+          setQueueWaiting(false);
+        }
         return;
       }
 
@@ -255,6 +284,7 @@ function DashboardContent() {
       });
       setSession(next);
       setActiveLobby(lobby);
+      setQueueWaiting(false);
       const restoredCode = lobby.code;
       setJoinCode((prev) =>
         normalizeLobbyCode(prev).length >= 4 ? prev : restoredCode
@@ -341,14 +371,14 @@ function DashboardContent() {
     };
   }, [lobbyIdForMatch, lobbyStatusForMatch, signedIn]);
 
-  // Waiting player discovers a match when the partner enqueues.
+  // Waiting player re-enqueues on poll so a partner is claimed under the queue lock.
   useEffect(() => {
-    if (!(signedIn && queueWaiting && !activeLobby)) {
+    if (!(signedIn && queueWaiting && !activeLobby && session)) {
       return;
     }
     let cancelled = false;
     const tick = () => {
-      void getMatchmakingStatus()
+      void enqueueMatchmaking(displayName, session.clientId)
         .then((status) => {
           if (cancelled) {
             return;
@@ -385,7 +415,7 @@ function DashboardContent() {
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [activeLobby, displayName, queueWaiting, signedIn, user?.id]);
+  }, [activeLobby, displayName, queueWaiting, session, signedIn, user?.id]);
 
   const roster = players.length ? players : (shownLobby?.players ?? []);
 

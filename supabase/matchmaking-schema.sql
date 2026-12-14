@@ -227,6 +227,7 @@ set search_path = public
 as $$
 declare
   v_name text := left(btrim(p_display_name), 24);
+  v_joiner_name text;
   v_client_id uuid := coalesce(p_client_id, gen_random_uuid());
   v_partner public.matchmaking_queue%rowtype;
   v_lobby public.lobbies%rowtype;
@@ -240,6 +241,9 @@ begin
     raise exception 'displayName must be at least 2 characters.' using errcode = '22023';
   end if;
 
+  -- Serialize enqueue so two concurrent waiters cannot both miss each other.
+  perform pg_advisory_xact_lock(hashtextextended('matchmaking_queue', 0));
+
   delete from public.matchmaking_queue where user_id = p_user_id;
   perform public._leave_user_lobbies(p_user_id);
 
@@ -247,7 +251,7 @@ begin
   into v_partner
   from public.matchmaking_queue
   order by created_at asc
-  for update skip locked
+  for update
   limit 1;
 
   if found then
@@ -269,10 +273,19 @@ begin
       end;
     end loop;
 
+    -- lobby_players unique on lower(display_name) — disambiguate collisions.
+    v_joiner_name := v_name;
+    if lower(v_joiner_name) = lower(v_partner.display_name) then
+      v_joiner_name := left(v_name || ' 2', 24);
+      if lower(v_joiner_name) = lower(v_partner.display_name) then
+        v_joiner_name := left(v_name || '-B', 24);
+      end if;
+    end if;
+
     insert into public.lobby_players (lobby_id, display_name, is_host, client_id, user_id)
     values
       (v_lobby.id, v_partner.display_name, true, v_partner.client_id, v_partner.user_id),
-      (v_lobby.id, v_name, false, v_client_id, p_user_id);
+      (v_lobby.id, v_joiner_name, false, v_client_id, p_user_id);
 
     update public.lobbies
     set status = 'full'
@@ -443,8 +456,11 @@ begin
     v_scores := v_scores || jsonb_build_object(v_key, v_prev + coalesce(r.score, 0));
   end loop;
 
-  if coalesce(v_lobby.series_index, 0) >= coalesce(array_length(v_lobby.queued_modes, 1), 0)
-     and coalesce(array_length(v_lobby.queued_modes, 1), 0) >= 1 then
+  -- Sudden death only after the last regular mode. After a SD match
+  -- (series_index > queue length), clear the flag even on a 0–0.
+  if coalesce(array_length(v_lobby.queued_modes, 1), 0) >= 1
+     and coalesce(v_lobby.series_index, 0) = coalesce(array_length(v_lobby.queued_modes, 1), 0)
+  then
     select id into v_a
     from public.lobby_players
     where lobby_id = v_lobby.id
@@ -459,6 +475,8 @@ begin
     v_sa := coalesce((v_scores ->> v_a::text)::int, 0);
     v_sb := coalesce((v_scores ->> v_b::text)::int, 0);
     v_tied := v_a is not null and v_b is not null and v_sa = v_sb;
+  else
+    v_tied := false;
   end if;
 
   update public.lobbies
