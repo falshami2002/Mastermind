@@ -394,6 +394,8 @@ function DashboardContent() {
         if (!membership) {
           return;
         }
+        // Invalidate peers that might still apply waiting:true after we seat.
+        queueStatusGenerationRef.current += 1;
         setSession(
           updatePlayerSession({
             displayName,
@@ -404,6 +406,9 @@ function DashboardContent() {
         setActiveLobby(status.lobby);
         setQueueWaiting(false);
         setJoinCode(status.lobby.code);
+        return;
+      }
+      if (generation !== queueStatusGenerationRef.current) {
         return;
       }
       // Status is read under the same queue lock as enqueue, so waiting:false
@@ -653,6 +658,8 @@ function DashboardContent() {
     if (!membership) {
       throw new Error("Matched but could not identify your player row.");
     }
+    // Drop in-flight status reads that could set waiting:true after we seat.
+    queueStatusGenerationRef.current += 1;
     setSession(
       updatePlayerSession({
         displayName,
