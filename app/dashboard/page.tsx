@@ -135,7 +135,7 @@ function DashboardContent() {
       return;
     }
 
-    // Account switch / pre-auth local seat — drop the other account's local claim.
+    // Account switch — drop the other account's local seat claim.
     if (current.lobby && current.userId && current.userId !== user.id) {
       current = clearLobbyMembership();
       if (generation !== restoreGenerationRef.current) {
