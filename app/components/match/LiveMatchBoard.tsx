@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FifaButton } from "@/app/components/fifa/FifaButton";
 import { FifaField } from "@/app/components/fifa/FifaField";
 import { Panel } from "@/app/components/fifa/Panel";
+import { useMatchRealtime } from "@/app/components/match/useMatchRealtime";
 import { FIFA_COLORS } from "@/app/theme/fifa";
 import { getGameMode } from "@/lib/game-modes";
 import {
@@ -21,6 +22,9 @@ import {
 } from "@/lib/match-api";
 import { visibleBuzzerPrompt } from "@/lib/match-engine";
 import type { MatchPublic } from "@/lib/match-types";
+
+/** Slow safety net if a broadcast is dropped. */
+const FALLBACK_POLL_MS = 12_000;
 
 type Props = {
   initialMatch: MatchPublic;
@@ -66,23 +70,33 @@ export function LiveMatchBoard({ initialMatch }: Props) {
     });
   });
 
+  const refreshFromServer = useCallback(async () => {
+    try {
+      const next = await getMatch(match.id);
+      applyMatchSnapshot.current(next);
+    } catch {
+      // Keep local board if a refresh fails.
+    }
+  }, [match.id]);
+
+  const { isConnected, notifyPeers } = useMatchRealtime({
+    matchId: match.id,
+    enabled: match.status === "active",
+    onRefresh: refreshFromServer,
+  });
+
+  // Rare fallback if a peer broadcast is missed (leave/forfeit still wakes via seats).
   useEffect(() => {
     if (match.status !== "active") {
       return;
     }
     const timer = window.setInterval(() => {
-      void getMatch(match.id)
-        .then((next) => {
-          applyMatchSnapshot.current(next);
-        })
-        .catch(() => {
-          // Keep local board if a poll fails.
-        });
-    }, 1500);
+      void refreshFromServer();
+    }, FALLBACK_POLL_MS);
     return () => {
       window.clearInterval(timer);
     };
-  }, [match.id, match.status]);
+  }, [match.status, refreshFromServer]);
 
   useEffect(() => {
     if (match.status !== "active") {
@@ -128,6 +142,7 @@ export function LiveMatchBoard({ initialMatch }: Props) {
     void resolveMatchTimeout(match.id)
       .then((next) => {
         applyMatchSnapshot.current(next);
+        notifyPeers();
         // Skip clearing errors if a newer deadline already superseded this call.
         if (resolvingTimeoutFor.current === endsAt) {
           setError(null);
@@ -144,7 +159,7 @@ export function LiveMatchBoard({ initialMatch }: Props) {
           }
         }, 1000);
       });
-  }, [match.id, match.phase_ends_at, match.status, nowMs]);
+  }, [match.id, match.phase_ends_at, match.status, nowMs, notifyPeers]);
 
   const mode = getGameMode(match.mode);
   const youId = match.your_player_id ?? null;
@@ -194,6 +209,7 @@ export function LiveMatchBoard({ initialMatch }: Props) {
       const next = await action();
       applyMatchSnapshot.current(next);
       setAnswer("");
+      notifyPeers();
     } catch (err) {
       if (err instanceof MatchApiError && err.match) {
         applyMatchSnapshot.current(err.match);
@@ -441,9 +457,10 @@ export function LiveMatchBoard({ initialMatch }: Props) {
             className="mt-auto text-xs leading-relaxed"
             style={{ color: FIFA_COLORS.sub }}
           >
-            Buzzer streams words. Career Paths reveals crests. Lies bids then
-            proves in 30s. WDYK runs 5s turns with lives/passes. 20Q is a timed
-            solo battery per half.
+            Live via Supabase Realtime
+            {isConnected ? " · connected" : " · reconnecting…"}. Board state
+            still loads through the signed-in match API (no answer keys on the
+            wire).
           </p>
         </div>
       </Panel>
