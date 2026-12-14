@@ -3,9 +3,17 @@ import {
   advanceAfterBetween,
   answersMatch,
   applyQuestion,
+  challengeBid,
   claimBuzz,
+  countListedAnswers,
   openAnswerFor,
+  raiseBid,
+  resolvePhaseTimeout,
+  splitPromptWords,
+  startProve,
   submitAnswer,
+  usePass,
+  visibleBuzzerPrompt,
 } from "@/lib/match-engine";
 import type { MatchRow, QuestionBankRow } from "@/lib/match-types";
 
@@ -76,7 +84,31 @@ describe("match engine", () => {
       0
     );
     expect(first.prompt_payload.used_question_ids).toEqual(["q1"]);
+    expect(first.prompt_payload.words).toEqual(["Q1"]);
+    expect(first.prompt_payload.stream_started_at).toBeTruthy();
     expect(() => openAnswerFor(first, "p1")).toThrow("Use buzz for this mode.");
+  });
+
+  it("streams buzzer words over time", () => {
+    const started = "2026-01-01T00:00:00.000Z";
+    const match = {
+      ...baseMatch(),
+      prompt_text: "Who scored the winner",
+      prompt_payload: {
+        words: splitPromptWords("Who scored the winner"),
+        stream_started_at: started,
+      },
+    };
+    expect(visibleBuzzerPrompt(match, Date.parse(started))).toBe("Who");
+    expect(visibleBuzzerPrompt(match, Date.parse(started) + 280)).toBe(
+      "Who scored"
+    );
+    expect(visibleBuzzerPrompt(match, Date.parse(started) + 10_000)).toBe(
+      "Who scored the winner"
+    );
+    expect(
+      visibleBuzzerPrompt({ ...match, phase: "answering" }, Date.parse(started))
+    ).toBe("Who scored the winner");
   });
 
   it("buzz then correct answer scores", () => {
@@ -137,5 +169,100 @@ describe("match engine", () => {
     );
     expect(match.prompt_payload.revealed).toBe(0);
     expect(match.phase).toBe("open");
+  });
+
+  it("runs Lies bid → challenge → prove list", () => {
+    let match = applyQuestion(
+      { ...baseMatch(), mode: "lies", question_total: 5 },
+      {
+        id: "l1",
+        mode: "lies",
+        prompt_text: "How many clubs?",
+        answer_key: "3",
+        payload: { bid: 0 },
+      },
+      0
+    );
+    expect(match.phase).toBe("open");
+    match = raiseBid(match, "p1");
+    match = raiseBid(match, "p2");
+    expect(match.prompt_payload.bid).toBe(2);
+    expect(match.prompt_payload.bidder_id).toBe("p2");
+    match = challengeBid(match, "p1");
+    expect(match.phase).toBe("answering");
+    expect(match.answering_player_id).toBe("p2");
+    expect(countListedAnswers("Arsenal, Chelsea")).toBe(2);
+    match = submitAnswer(match, "p2", "Arsenal, Chelsea");
+    expect(match.players[1]?.score).toBe(1);
+    expect(match.phase).toBe("between");
+  });
+
+  it("Lies prove miss awards opponent", () => {
+    let match = applyQuestion(
+      { ...baseMatch(), mode: "lies" },
+      {
+        id: "l2",
+        mode: "lies",
+        prompt_text: "How many?",
+        answer_key: "5",
+        payload: {},
+      },
+      0
+    );
+    match = raiseBid(match, "p1");
+    match = raiseBid(match, "p1");
+    match = startProve(match, "p1");
+    match = submitAnswer(match, "p1", "only one");
+    expect(match.players[0]?.score).toBe(0);
+    expect(match.players[1]?.score).toBe(1);
+  });
+
+  it("runs WDYK lives, pass, and timeout", () => {
+    let match = applyQuestion(
+      { ...baseMatch(), mode: "what-do-you-know" },
+      {
+        id: "w1",
+        mode: "what-do-you-know",
+        prompt_text: "Category: Ballon d'Or",
+        answer_key: "category",
+        payload: { category: "Ballon d'Or" },
+      },
+      0
+    );
+    expect(match.phase).toBe("answering");
+    expect(match.answering_player_id).toBe("p1");
+    expect(match.prompt_payload.lives?.p1).toBe(3);
+    match = submitAnswer(match, "p1", "Messi");
+    expect(match.answering_player_id).toBe("p2");
+    match = usePass(match, "p2");
+    expect(match.prompt_payload.passes?.p2).toBe(0);
+    expect(match.answering_player_id).toBe("p1");
+    match = {
+      ...match,
+      phase_ends_at: new Date(Date.now() - 1000).toISOString(),
+    };
+    match = resolvePhaseTimeout(match);
+    expect(match.prompt_payload.lives?.p1).toBe(2);
+    expect(match.answering_player_id).toBe("p2");
+  });
+
+  it("opens 20Q battery turns with timer", () => {
+    const match = applyQuestion(
+      { ...baseMatch(), mode: "twenty-questions", question_total: 10 },
+      {
+        id: "t1",
+        mode: "twenty-questions",
+        prompt_text: "Who won?",
+        answer_key: "Italy",
+        payload: {},
+      },
+      0
+    );
+    expect(match.phase).toBe("answering");
+    expect(match.answering_player_id).toBe("p1");
+    expect(match.phase_ends_at).toBeTruthy();
+    expect(() => openAnswerFor(match, "p1")).toThrow(
+      "Turns open automatically in this mode."
+    );
   });
 });

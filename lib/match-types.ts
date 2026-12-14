@@ -27,8 +27,13 @@ export type MatchPromptPayload = {
   activeOrRetired?: "active" | "retired";
   category?: string;
   bid?: number;
+  bidder_id?: string;
   lives?: Record<string, number>;
   passes?: Record<string, number>;
+  used_answers?: string[];
+  words?: string[];
+  stream_started_at?: string;
+  battery_player_id?: string;
   /** Question bank ids already used this match (avoid repeats). */
   used_question_ids?: string[];
   question_id?: string;

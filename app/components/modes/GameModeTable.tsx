@@ -43,7 +43,7 @@ export function GameModeTable({ mode }: Props) {
   const [scoreOpp, setScoreOpp] = useState(0);
   const [qIndex, setQIndex] = useState(1);
   const [status, setStatus] = useState(
-    "UI preview — match engine not wired yet."
+    "UI preview — start a 1v1 lobby match for the live board."
   );
 
   const prompt = DEMO_PROMPTS[mode.id] ?? mode.tagline;
