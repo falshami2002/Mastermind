@@ -108,9 +108,14 @@ export function LiveMatchBoard({ initialMatch }: Props) {
     resolvingTimeoutFor.current = endsAt;
     void resolveMatchTimeout(match.id)
       .then((next) => {
-        setMatch(next);
-        setAnswer("");
-        setError(null);
+        setMatch((current) =>
+          next.version >= current.version ? next : current
+        );
+        // Only clear the draft if this deadline is still the one we resolved.
+        if (resolvingTimeoutFor.current === endsAt) {
+          setAnswer("");
+          setError(null);
+        }
       })
       .catch((err) => {
         if (err instanceof MatchApiError && err.match) {
@@ -119,9 +124,12 @@ export function LiveMatchBoard({ initialMatch }: Props) {
             snapshot.version >= current.version ? snapshot : current
           );
         }
-        if (resolvingTimeoutFor.current === endsAt) {
-          resolvingTimeoutFor.current = null;
-        }
+        // Slow retry — avoid posting /timeout on every 100ms tick.
+        window.setTimeout(() => {
+          if (resolvingTimeoutFor.current === endsAt) {
+            resolvingTimeoutFor.current = null;
+          }
+        }, 1000);
       });
   }, [match.id, match.phase_ends_at, match.status, nowMs]);
 
