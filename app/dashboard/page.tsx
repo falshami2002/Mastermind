@@ -695,22 +695,28 @@ function DashboardContent() {
     if (!signedIn || busy) {
       return;
     }
-    // Invalidate in-flight refreshes; this handler reconciles with a fresh status.
-    queueStatusGenerationRef.current += 1;
     setBusy(true);
     setFormError(null);
     try {
       await cancelMatchmaking();
       // Partner may have seated us between the status wake and this cancel.
+      let seated: LobbyWithPlayers | null = null;
       try {
         const status = await getMatchmakingStatus();
-        if (status.lobby) {
-          await applyMatchedLobby(status.lobby);
-          return;
-        }
+        seated = status.lobby;
       } catch {
-        /* cancel already succeeded — still leave waiting UI */
+        try {
+          seated = await getMyActiveLobby();
+        } catch {
+          seated = null;
+        }
       }
+      if (seated) {
+        await applyMatchedLobby(seated);
+        return;
+      }
+      // Confirmed not seated — invalidate stale waiting:true refreshes, then leave UI.
+      queueStatusGenerationRef.current += 1;
       setQueueWaiting(false);
     } catch (err) {
       setFormError(
