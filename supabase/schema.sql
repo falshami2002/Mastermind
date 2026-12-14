@@ -43,10 +43,6 @@ create unique index lobby_players_lobby_id_client_id_idx
 
 alter table public.lobby_players
   alter column client_id set default gen_random_uuid();
--- Defaults do not fill existing nulls; assign ids so SET NOT NULL can re-run safely.
-update public.lobby_players
-set client_id = gen_random_uuid()
-where client_id is null;
 alter table public.lobby_players
   alter column client_id set not null;
 
@@ -58,14 +54,6 @@ drop index if exists public.lobby_players_lobby_id_user_id_idx;
 create unique index lobby_players_lobby_id_user_id_idx
   on public.lobby_players (lobby_id, user_id);
 
--- No guest-seat wipe: refuse NOT NULL if unbound rows remain (truncate and re-run).
-do $$
-begin
-  if exists (select 1 from public.lobby_players where user_id is null) then
-    raise exception
-      'lobby_players.user_id has null seats. Truncate public.lobby_players (and related match rows), then re-run schema.sql.';
-  end if;
-end $$;
 alter table public.lobby_players
   alter column user_id set not null;
 
