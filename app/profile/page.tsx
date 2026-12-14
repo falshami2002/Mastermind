@@ -9,7 +9,6 @@ import { FIFA_ART, FIFA_COLORS } from "@/app/theme/fifa";
 import { GAME_MODES } from "@/lib/game-modes";
 import type { PlayerStats } from "@/lib/player-stats";
 import {
-  clearLegacyLocalStats,
   defaultPlayerStats,
   formString,
   winRate,
@@ -22,10 +21,6 @@ export default function ProfilePage() {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const signedIn = Boolean(user);
-
-  useEffect(() => {
-    clearLegacyLocalStats();
-  }, []);
 
   useEffect(() => {
     if (loading) {

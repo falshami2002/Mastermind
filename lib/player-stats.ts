@@ -25,7 +25,6 @@ export type PlayerStats = {
 };
 
 const MAX_FORM = 8;
-const LEGACY_STORAGE_KEY = "mastermind.playerStats.v1";
 
 function emptyModeRecord(): ModeRecord {
   return { played: 0, wins: 0, losses: 0 };
@@ -44,18 +43,6 @@ export function defaultPlayerStats(displayName = ""): PlayerStats {
     byMode: {},
     updatedAt: new Date(0).toISOString(),
   };
-}
-
-/** Drop the old browser form cache; stats are server-side for signed-in users. */
-export function clearLegacyLocalStats(): void {
-  if (typeof window === "undefined") {
-    return;
-  }
-  try {
-    window.localStorage.removeItem(LEGACY_STORAGE_KEY);
-  } catch {
-    // Ignore quota / private-mode failures.
-  }
 }
 
 export function recordMatchResult(
