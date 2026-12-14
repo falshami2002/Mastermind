@@ -672,5 +672,19 @@ begin
       ('twenty-questions', 'Which club is nicknamed The Magpies?', 'Newcastle United|Newcastle', '{}'),
       ('twenty-questions', 'Who managed Chelsea to the 2012 Champions League?', 'Di Matteo|Roberto Di Matteo', '{}');
   end if;
+
+  -- Repair spoiled Career Paths prompts from earlier seed revisions (re-run safe).
+  update public.question_bank
+  set prompt_text = case
+    when coalesce(payload->>'activeOrRetired', '') = 'retired'
+      then 'Active or retired: Retired'
+    else 'Active or retired: Active'
+  end
+  where mode = 'career-paths'
+    and (
+      prompt_text like 'Career path (%'
+      or position('→' in prompt_text) > 0
+      or position('->' in prompt_text) > 0
+    );
 end;
 $$;
