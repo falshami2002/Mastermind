@@ -1,6 +1,6 @@
 /**
  * Profile / form helpers. Persistence lives in Supabase (`player_stats`);
- * guests see empty defaults and never write W/L locally.
+ * guests see empty defaults until they sign in.
  */
 
 export type MatchResultLetter = "W" | "D" | "L";
