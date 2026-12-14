@@ -44,7 +44,7 @@ export const GAME_MODES: GameMode[] = [
     shortName: "BUZZER",
     tagline: "10 rapid-fire. First buzz wins the chance.",
     summary:
-      "Ten quick questions. Buzz first to answer; wrong gives your opponent one steal chance.",
+      "Ten quick questions stream word by word. Buzz first to answer; wrong gives your opponent one steal chance.",
     rules: [
       "Ten rapid-fire football questions.",
       "Words stream onto the board one by one — buzz anytime.",
