@@ -109,9 +109,9 @@ function CatalogueCard() {
                 "hover:bg-white hover:border-white hover:text-black",
                 "shadow-sm hover:shadow",
               ].join(" ")}
-              href="/dashboard?mode=create"
+              href="/dashboard?path=find"
             >
-              Create
+              Find match
             </Link>
             <Link
               className={[
@@ -120,9 +120,9 @@ function CatalogueCard() {
                 "hover:bg-white hover:border-white hover:text-black",
                 "shadow-sm hover:shadow",
               ].join(" ")}
-              href="/dashboard?mode=join"
+              href="/dashboard?path=friend&mode=create"
             >
-              Join
+              Play a friend
             </Link>
             <Link
               className="px-4 py-2 text-sm font-semibold tracking-[0.08em] text-[var(--fifa-gold-1)] uppercase hover:underline"

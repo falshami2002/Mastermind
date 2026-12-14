@@ -37,10 +37,10 @@ async function readMatch(
   return payload.match;
 }
 
-export function startMatch(lobbyId: string, mode: GameModeId) {
+export function startMatch(lobbyId: string, mode?: GameModeId) {
   return readMatch("/api/match/start", {
     method: "POST",
-    body: JSON.stringify({ lobbyId, mode }),
+    body: JSON.stringify({ lobbyId, ...(mode ? { mode } : {}) }),
   });
 }
 

@@ -22,7 +22,7 @@ cp .env.example .env.local
 
 2. Create a free [Supabase](https://supabase.com) project.
 
-3. In the Supabase SQL editor, run in order: `supabase/schema.sql`, `supabase/match-schema.sql`, then `supabase/profile-schema.sql` (W/L form). Re-run after pulls that change the schema.
+3. In the Supabase SQL editor, run in order: `supabase/schema.sql`, `supabase/match-schema.sql`, `supabase/profile-schema.sql` (W/L form), then `supabase/matchmaking-schema.sql` (shared queue, dual mode votes, sudden death). Re-run after pulls that change the schema.
 
 4. Paste Project Settings → API values into `.env.local`:
 
@@ -37,7 +37,7 @@ bun install
 bun run dev
 ```
 
-Open `/dashboard` to create or join a lobby (sign-in required). Seats are bound to Auth users (`lobby_players.user_id`). Next.js authorizes the cookie user, then calls service-role RPCs with that `user_id` for atomic create/join/leave. Invite links stay public to browse. Without env vars, API routes return `503`.
+Open `/dashboard` to **Find match** (shared queue, no mode split) or **Play a friend** (create/join code). Seats are bound to Auth users (`lobby_players.user_id`). In a 2-seat lobby each player votes one mode; you play both in join order. If series points tie, host starts a one-question sudden-death **Buzzer**. Invite links stay public to browse. Without env vars, API routes return `503`.
 
 Auth: enable the Email provider under Authentication → Providers, then use `/signup` and `/login`.
 
@@ -58,7 +58,10 @@ Mutations require a signed-in Supabase Auth cookie session (`401` otherwise) and
 - `POST /api/leave-lobby` `{ "lobbyId": "<uuid>", "clientId": "<uuid>" }` (`clientId` optional)
 - `GET /api/my-lobby` (signed-in seat restore; `{ "lobby": null }` when none)
 - `GET /api/lobby/:code` (public read)
-- `POST /api/match/start` `{ "lobbyId", "mode" }` (host, exactly 2 players)
+- `POST /api/matchmaking/enqueue` `{ "displayName", "clientId" }` (shared queue → 2-seat lobby)
+- `POST /api/matchmaking/cancel` · `GET /api/matchmaking/status`
+- `POST /api/lobby/vote-mode` `{ "lobbyId", "mode" }` (each seat picks one)
+- `POST /api/match/start` `{ "lobbyId" }` (host; mode from votes / sudden-death Buzzer)
 - `GET /api/match/:id` / `GET /api/match/by-lobby/:lobbyId`
 - `POST /api/match/:id/buzz` `{ "expectedVersion" }`
 - `POST /api/match/:id/answer` `{ "answer" }`
