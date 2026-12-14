@@ -10,6 +10,7 @@ FIFA-inspired Next.js front end with Supabase-backed lobbies (replacing the earl
 - Mode catalogue UI at `/modes` (Lies, Buzzer, What Do You Know, 20 Questions, Career Paths)
 - Profile / form at `/profile` (Supabase `player_stats` for signed-in users; guests keep no W/L)
 - Match engine (1v1 start / buzz / answer / advance) via Next.js + service-role RPCs
+- Live match boards wake over Supabase Realtime (broadcast + `match_players`), then refresh via `GET /api/match/:id`
 
 ## Setup
 
@@ -43,6 +44,10 @@ Auth: enable the Email provider under Authentication → Providers, then use `/s
 ### Data API (PostgREST)
 
 **Keep the Supabase Data API enabled.** Server routes call `.rpc()` / `.from()` with `SUPABASE_SERVICE_ROLE_KEY` through PostgREST. Turning the Data API fully off breaks lobbies (Auth can still work). Lock down by keeping mutation RPCs **service_role only** (already in `schema.sql`). Browser lobby refresh uses `GET /api/lobby/:code`, not client `.from()`.
+
+### Match Realtime
+
+Live boards subscribe to a `match:<id>` channel: peers broadcast a refresh wake after actions, and `match_players` postgres_changes cover leave/score. The client then calls `GET /api/match/:id` for a sanitized snapshot — `matches` is **not** in the Realtime publication (it still stores `answer_key`). Re-run `supabase/match-schema.sql` after pull so seat RLS + publication stay in sync.
 
 ## API
 

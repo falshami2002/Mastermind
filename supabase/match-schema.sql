@@ -127,12 +127,16 @@ alter table public.matches
     on delete set null;
 
 -- Realtime for live match boards.
+-- Subscribe clients to match_players only (scores / leave). Do NOT publish
+-- matches: that row carries answer_key and would leak over postgres_changes.
+-- Buzz/phase wakes use Realtime broadcast from the acting client instead.
 do $$
 begin
   begin
-    alter publication supabase_realtime add table public.matches;
+    alter publication supabase_realtime drop table public.matches;
   exception
-    when duplicate_object then null;
+    when undefined_object then null;
+    when others then null;
   end;
   begin
     alter publication supabase_realtime add table public.match_players;
@@ -142,8 +146,44 @@ begin
 end;
 $$;
 
-alter table public.matches replica identity full;
 alter table public.match_players replica identity full;
+
+-- Seated players can SELECT match_players so Realtime filters work (lobby-style).
+-- All match reads for the board still go through service-role GET /api/match/:id.
+-- SECURITY DEFINER avoids recursive RLS when the policy reads match_players.
+create or replace function public.is_match_participant(p_match_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.match_players
+    where match_id = p_match_id
+      and user_id = auth.uid()
+  );
+$$;
+
+revoke all on function public.is_match_participant(uuid) from public, anon;
+grant execute on function public.is_match_participant(uuid) to authenticated, service_role;
+
+alter table public.match_players enable row level security;
+
+drop policy if exists "match_players_select_seated" on public.match_players;
+create policy "match_players_select_seated" on public.match_players
+  for select
+  to authenticated
+  using (public.is_match_participant(match_id));
+
+revoke all on table public.match_players from anon, authenticated;
+grant select on table public.match_players to authenticated;
+grant select, insert, update, delete on table public.match_players to service_role;
+
+alter table public.matches enable row level security;
+revoke all on table public.matches from anon, authenticated;
+grant select, insert, update, delete on table public.matches to service_role;
 
 create or replace function public._match_public_payload(
   p_match public.matches,
