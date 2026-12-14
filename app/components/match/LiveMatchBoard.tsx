@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { FifaButton } from "@/app/components/fifa/FifaButton";
 import { FifaField } from "@/app/components/fifa/FifaField";
 import { Panel } from "@/app/components/fifa/Panel";
@@ -43,6 +43,7 @@ export function LiveMatchBoard({ initialMatch }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const resolvingTimeoutFor = useRef<string | null>(null);
 
   useEffect(() => {
     if (match.status !== "active") {
@@ -85,40 +86,44 @@ export function LiveMatchBoard({ initialMatch }: Props) {
 
   useEffect(() => {
     if (
+      resolvingTimeoutFor.current &&
+      resolvingTimeoutFor.current !== match.phase_ends_at
+    ) {
+      resolvingTimeoutFor.current = null;
+    }
+  }, [match.phase_ends_at]);
+
+  useEffect(() => {
+    if (
       match.status !== "active" ||
       !match.phase_ends_at ||
-      busy ||
       Date.parse(match.phase_ends_at) > nowMs
     ) {
       return;
     }
-    let cancelled = false;
-    setBusy(true);
+    const endsAt = match.phase_ends_at;
+    if (resolvingTimeoutFor.current === endsAt) {
+      return;
+    }
+    resolvingTimeoutFor.current = endsAt;
     void resolveMatchTimeout(match.id)
       .then((next) => {
-        if (!cancelled) {
-          setMatch(next);
-          setAnswer("");
-          setError(null);
-        }
+        setMatch(next);
+        setAnswer("");
+        setError(null);
       })
       .catch((err) => {
-        if (!cancelled && err instanceof MatchApiError && err.match) {
+        if (err instanceof MatchApiError && err.match) {
           const snapshot = err.match;
           setMatch((current) =>
             snapshot.version >= current.version ? snapshot : current
           );
         }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setBusy(false);
+        if (resolvingTimeoutFor.current === endsAt) {
+          resolvingTimeoutFor.current = null;
         }
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [busy, match.id, match.phase_ends_at, match.status, nowMs]);
+  }, [match.id, match.phase_ends_at, match.status, nowMs]);
 
   const mode = getGameMode(match.mode);
   const youId = match.your_player_id ?? null;

@@ -364,7 +364,7 @@ begin
     set phase = 'answering',
         answering_player_id = v_player_a,
         buzz_player_id = v_player_a,
-        phase_ends_at = timezone('utc', now()) + interval '5 seconds',
+        phase_ends_at = now() + interval '5 seconds',
         prompt_payload = coalesce(prompt_payload, '{}'::jsonb) || jsonb_build_object(
           'lives', jsonb_build_object(v_player_a::text, 3, v_player_b::text, 3),
           'passes', jsonb_build_object(v_player_a::text, 1, v_player_b::text, 1),
@@ -377,7 +377,7 @@ begin
     set phase = 'answering',
         answering_player_id = v_player_a,
         buzz_player_id = v_player_a,
-        phase_ends_at = timezone('utc', now()) + interval '15 seconds',
+        phase_ends_at = now() + interval '15 seconds',
         prompt_payload = coalesce(prompt_payload, '{}'::jsonb) || jsonb_build_object(
           'battery_player_id', v_player_a
         )
