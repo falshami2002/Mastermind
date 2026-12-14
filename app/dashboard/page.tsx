@@ -152,6 +152,8 @@ function DashboardContent() {
   const [queueWaiting, setQueueWaiting] = useState(false);
   // Bumped on each restore start and on leave so stale getLobby results are ignored.
   const restoreGenerationRef = useRef(0);
+  // Bumped when Find match / cancel starts so stale status reads cannot clear a newer wait.
+  const queueStatusGenerationRef = useRef(0);
 
   const restoreSession = useCallback(async () => {
     if (authLoading) {
@@ -376,8 +378,12 @@ function DashboardContent() {
     if (!(signedIn && queueWaiting && !activeLobby)) {
       return;
     }
+    const generation = queueStatusGenerationRef.current;
     try {
       const status = await getMatchmakingStatus();
+      if (generation !== queueStatusGenerationRef.current) {
+        return;
+      }
       if (status.lobby) {
         const membership = membershipFromLobby(
           status.lobby,
@@ -593,6 +599,7 @@ function DashboardContent() {
     setShareStatus(null);
     try {
       if (queueWaiting) {
+        queueStatusGenerationRef.current += 1;
         await cancelMatchmaking();
         setQueueWaiting(false);
       }
@@ -654,16 +661,25 @@ function DashboardContent() {
     if (!(session && signedIn) || hasMembership) {
       return;
     }
+    // Invalidate in-flight status from a prior cancel / DELETE wake.
+    queueStatusGenerationRef.current += 1;
+    const generation = queueStatusGenerationRef.current;
     setBusy(true);
     setFormError(null);
     try {
       const result = await enqueueMatchmaking(displayName, session.clientId);
+      if (generation !== queueStatusGenerationRef.current) {
+        return;
+      }
       if (result.lobby) {
         await applyMatchedLobby(result.lobby);
       } else {
         setQueueWaiting(true);
       }
     } catch (err) {
+      if (generation !== queueStatusGenerationRef.current) {
+        return;
+      }
       setFormError(
         err instanceof Error ? err.message : "Could not find a match."
       );
@@ -677,6 +693,8 @@ function DashboardContent() {
     if (!signedIn) {
       return;
     }
+    // Invalidate in-flight status so a late waiting:true cannot reopen search UI.
+    queueStatusGenerationRef.current += 1;
     setBusy(true);
     setFormError(null);
     try {
