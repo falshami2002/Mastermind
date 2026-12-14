@@ -230,6 +230,7 @@ declare
   v_client_id uuid := coalesce(p_client_id, gen_random_uuid());
   v_partner public.matchmaking_queue%rowtype;
   v_lobby public.lobbies%rowtype;
+  v_existing jsonb;
   v_code text;
   v_attempt integer;
 begin
@@ -240,8 +241,30 @@ begin
     v_name := 'Guest' || (1000 + floor(random() * 9000)::int)::text;
   end if;
 
+  -- Already seated (partner matched us while we were waiting) — do not leave.
+  v_existing := public.my_active_lobby(p_user_id);
+  if v_existing is not null then
+    delete from public.matchmaking_queue where user_id = p_user_id;
+    return jsonb_build_object(
+      'matched', true,
+      'waiting', false,
+      'lobby', v_existing
+    );
+  end if;
+
   -- Serialize enqueue so two concurrent waiters cannot both miss each other.
   perform pg_advisory_xact_lock(hashtextextended('matchmaking_queue', 0));
+
+  -- Re-check after the lock in case a partner seated us mid-flight.
+  v_existing := public.my_active_lobby(p_user_id);
+  if v_existing is not null then
+    delete from public.matchmaking_queue where user_id = p_user_id;
+    return jsonb_build_object(
+      'matched', true,
+      'waiting', false,
+      'lobby', v_existing
+    );
+  end if;
 
   delete from public.matchmaking_queue where user_id = p_user_id;
   perform public._leave_user_lobbies(p_user_id);
@@ -345,16 +368,24 @@ begin
     raise exception 'userId is required.' using errcode = '22023';
   end if;
 
+  v_lobby := public.my_active_lobby(p_user_id);
+  if v_lobby is not null then
+    delete from public.matchmaking_queue where user_id = p_user_id;
+    return jsonb_build_object(
+      'waiting', false,
+      'matched', true,
+      'lobby', v_lobby
+    );
+  end if;
+
   select exists (
     select 1 from public.matchmaking_queue where user_id = p_user_id
   ) into v_waiting;
 
-  v_lobby := public.my_active_lobby(p_user_id);
-
   return jsonb_build_object(
     'waiting', v_waiting,
-    'matched', (v_lobby is not null and not v_waiting),
-    'lobby', v_lobby
+    'matched', false,
+    'lobby', null
   );
 end;
 $$;

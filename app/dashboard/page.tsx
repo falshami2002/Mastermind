@@ -371,14 +371,15 @@ function DashboardContent() {
     };
   }, [lobbyIdForMatch, lobbyStatusForMatch, signedIn]);
 
-  // Waiting player re-enqueues on poll so a partner is claimed under the queue lock.
+  // Waiting player polls status only — never re-enqueue (that would leave a
+  // lobby the partner just seated us into).
   useEffect(() => {
-    if (!(signedIn && queueWaiting && !activeLobby && session)) {
+    if (!(signedIn && queueWaiting && !activeLobby)) {
       return;
     }
     let cancelled = false;
     const tick = () => {
-      void enqueueMatchmaking(displayName, session.clientId)
+      void getMatchmakingStatus()
         .then((status) => {
           if (cancelled) {
             return;
@@ -415,7 +416,7 @@ function DashboardContent() {
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [activeLobby, displayName, queueWaiting, session, signedIn, user?.id]);
+  }, [activeLobby, displayName, queueWaiting, signedIn, user?.id]);
 
   const roster = players.length ? players : (shownLobby?.players ?? []);
 
