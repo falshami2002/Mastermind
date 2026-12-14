@@ -9,6 +9,7 @@ FIFA-inspired Next.js front end with Supabase-backed lobbies (replacing the earl
 - Supabase Auth + Postgres + Realtime; lobby writes via Next.js → service-role RPCs
 - Mode catalogue UI at `/modes` (Lies, Buzzer, What Do You Know, 20 Questions, Career Paths)
 - Profile / form at `/profile` (local until match results are persisted)
+- Match engine (1v1 start / buzz / answer / advance) via Next.js + service-role RPCs
 
 ## Setup
 
@@ -20,7 +21,7 @@ cp .env.example .env.local
 
 2. Create a free [Supabase](https://supabase.com) project.
 
-3. In the Supabase SQL editor, run `supabase/schema.sql` (tables, RLS select-only, Realtime, repair trigger). Re-run after pulls that change the schema.
+3. In the Supabase SQL editor, run `supabase/schema.sql`, then `supabase/match-schema.sql` (match tables, seeds, match RPCs). Re-run after pulls that change the schema.
 
 4. Paste Project Settings → API values into `.env.local`:
 
@@ -52,3 +53,8 @@ Mutations require a signed-in Supabase Auth cookie session (`401` otherwise) and
 - `POST /api/leave-lobby` `{ "lobbyId": "<uuid>", "clientId": "<uuid>" }` (`clientId` optional)
 - `GET /api/my-lobby` (signed-in seat restore; `{ "lobby": null }` when none)
 - `GET /api/lobby/:code` (public read)
+- `POST /api/match/start` `{ "lobbyId", "mode" }` (host, exactly 2 players)
+- `GET /api/match/:id` / `GET /api/match/by-lobby/:lobbyId`
+- `POST /api/match/:id/buzz` `{ "expectedVersion" }`
+- `POST /api/match/:id/answer` `{ "answer" }`
+- `POST /api/match/:id/reveal` · `POST /api/match/:id/advance` · `POST /api/match/:id/open-turn`

@@ -18,6 +18,8 @@ import { Panel } from "@/app/components/fifa/Panel";
 import { useAuthUser } from "@/app/components/useAuthUser";
 import { useLobbyRealtime } from "@/app/components/useLobbyRealtime";
 import { FIFA_COLORS } from "@/app/theme/fifa";
+import type { GameModeId } from "@/lib/game-modes";
+import { GAME_MODES } from "@/lib/game-modes";
 import { normalizeLobbyCode } from "@/lib/lobbies";
 import {
   createLobby,
@@ -27,6 +29,7 @@ import {
   leaveLobby,
 } from "@/lib/lobby-api";
 import { buildLobbyShareUrl, copyText } from "@/lib/lobby-share";
+import { getActiveMatchForLobby, startMatch } from "@/lib/match-api";
 import type { PlayerSession } from "@/lib/player-session";
 import {
   clearLobbyMembership,
@@ -105,6 +108,8 @@ function DashboardContent() {
   const [restoring, setRestoring] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
   const [shareStatus, setShareStatus] = useState<string | null>(null);
+  const [selectedMode, setSelectedMode] = useState<GameModeId>("buzzer");
+  const [activeMatchId, setActiveMatchId] = useState<string | null>(null);
   // Bumped on each restore start and on leave so stale getLobby results are ignored.
   const restoreGenerationRef = useRef(0);
 
@@ -266,6 +271,36 @@ function DashboardContent() {
   // Only show roster while we still claim an active membership — avoids
   // rebinding to a stale Realtime snapshot after leave.
   const shownLobby = activeLobby ? (lobby ?? activeLobby) : null;
+
+  const lobbyIdForMatch = shownLobby?.id ?? null;
+  const lobbyStatusForMatch = shownLobby?.status ?? null;
+
+  useEffect(() => {
+    if (!(signedIn && lobbyIdForMatch)) {
+      setActiveMatchId(null);
+      return;
+    }
+    // Guests learn about a started match when realtime flips status to in_progress.
+    if (lobbyStatusForMatch === "closed") {
+      setActiveMatchId(null);
+      return;
+    }
+    let cancelled = false;
+    void getActiveMatchForLobby(lobbyIdForMatch)
+      .then((match) => {
+        if (!cancelled) {
+          setActiveMatchId(match?.id ?? null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setActiveMatchId(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [lobbyIdForMatch, lobbyStatusForMatch, signedIn]);
   const roster = players.length ? players : (shownLobby?.players ?? []);
 
   const you = useMemo(() => {
@@ -414,6 +449,25 @@ function DashboardContent() {
     } catch (err) {
       setFormError(
         err instanceof Error ? err.message : "Could not leave lobby."
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onStartMatch() {
+    if (!(shownLobby && session && you?.is_host)) {
+      return;
+    }
+    setBusy(true);
+    setFormError(null);
+    try {
+      const match = await startMatch(shownLobby.id, selectedMode);
+      setActiveMatchId(match.id);
+      router.push(`/match/${match.id}`);
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : "Could not start match."
       );
     } finally {
       setBusy(false);
@@ -755,6 +809,51 @@ function DashboardContent() {
                 {shareStatus ? (
                   <p className="text-xs tracking-[0.08em] text-[var(--fifa-gold-1)] uppercase">
                     {shareStatus}
+                  </p>
+                ) : null}
+
+                {activeMatchId ? (
+                  <Link
+                    className="inline-flex items-center justify-center border border-[var(--fifa-gold-1)] bg-[var(--fifa-gold-1)] px-4 py-2 text-xs font-semibold tracking-[0.14em] text-black uppercase"
+                    href={`/match/${activeMatchId}`}
+                  >
+                    Resume match
+                  </Link>
+                ) : null}
+
+                {you?.is_host && roster.length === 2 && !activeMatchId ? (
+                  <div className="flex flex-col gap-3 border border-white/10 bg-black/20 p-3">
+                    <label className="text-[11px] tracking-[0.14em] text-white/55 uppercase">
+                      Start 1v1 mode
+                      <select
+                        className="mt-2 w-full border border-white/20 bg-[#141820] px-3 py-2 text-sm tracking-normal text-white normal-case"
+                        onChange={(event) =>
+                          setSelectedMode(event.target.value as GameModeId)
+                        }
+                        value={selectedMode}
+                      >
+                        {GAME_MODES.map((gameMode) => (
+                          <option key={gameMode.id} value={gameMode.id}>
+                            {gameMode.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <FifaButton
+                      disabled={busy}
+                      onClick={() => void onStartMatch()}
+                      type="button"
+                      variant="solid"
+                    >
+                      {busy ? "Starting…" : "Start match"}
+                    </FifaButton>
+                  </div>
+                ) : null}
+
+                {you?.is_host && roster.length !== 2 && !activeMatchId ? (
+                  <p className="text-xs text-white/45">
+                    Invite exactly one friend (2 seats) to start a quickplay
+                    match.
                   </p>
                 ) : null}
 
