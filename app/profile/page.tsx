@@ -14,7 +14,7 @@ import {
   formString,
   winRate,
 } from "@/lib/player-stats";
-import { fetchMyProfileStats } from "@/lib/profile-api";
+import { fetchMyProfileStats, ProfileApiError } from "@/lib/profile-api";
 
 export default function ProfilePage() {
   const { user, loading, displayName: authName } = useAuthUser();
@@ -56,9 +56,13 @@ export default function ProfilePage() {
           return;
         }
         setStats(defaultPlayerStats(authName));
-        setError(
-          err instanceof Error ? err.message : "Could not load profile stats."
-        );
+        if (err instanceof ProfileApiError && err.status === 401) {
+          setError("Session expired. Sign in again to load your form.");
+        } else {
+          setError(
+            err instanceof Error ? err.message : "Could not load profile stats."
+          );
+        }
         setReady(true);
       });
     return () => {

@@ -17,13 +17,23 @@ import {
 } from "@/lib/player-stats";
 import { fetchMyProfileStats } from "@/lib/profile-api";
 
+type KickOffStatus = "guest" | "loading" | "ready" | "error";
+
 function KickOffCard({
   stats,
-  signedIn,
+  status,
 }: {
   stats: PlayerStats;
-  signedIn: boolean;
+  status: KickOffStatus;
 }) {
+  const showRecord = status === "ready";
+  let recordLabel = "—";
+  if (showRecord) {
+    recordLabel = `${stats.wins}-${stats.losses}`;
+  } else if (status === "loading") {
+    recordLabel = "…";
+  }
+
   return (
     <Panel className="col-span-12 md:col-span-6">
       <Link className="block" href="/profile">
@@ -36,23 +46,34 @@ function KickOffCard({
             </span>
           </div>
           <div className="fifa-display mt-4 text-[56px] leading-none text-white">
-            {signedIn ? `${stats.wins}-${stats.losses}` : "—"}
+            {recordLabel}
           </div>
           <div className="mt-6 text-sm tracking-[0.14em] text-white/80 uppercase">
             Form
           </div>
-          {signedIn ? (
+          {status === "ready" ? (
             <div className="mt-1 flex flex-wrap items-center gap-3 text-xs font-semibold text-white">
               <span className="bg-black/30 px-2 py-0.5">▲ {stats.wins}</span>
               <span className="bg-black/30 px-2 py-0.5">▼ {stats.losses}</span>
               <span>{formString(stats)}</span>
               <span className="text-white/50">{winRate(stats)}% WR</span>
             </div>
-          ) : (
+          ) : null}
+          {status === "loading" ? (
+            <p className="mt-1 text-sm" style={{ color: FIFA_COLORS.sub }}>
+              Loading form…
+            </p>
+          ) : null}
+          {status === "error" ? (
+            <p className="mt-1 text-sm" style={{ color: FIFA_COLORS.sub }}>
+              Could not load form. Open profile to retry.
+            </p>
+          ) : null}
+          {status === "guest" ? (
             <p className="mt-1 text-sm" style={{ color: FIFA_COLORS.sub }}>
               Sign in to keep W/L and form across devices.
             </p>
-          )}
+          ) : null}
           <p className="mt-4 text-[11px] tracking-[0.14em] text-[var(--fifa-gold-1)] uppercase">
             Open profile →
           </p>
@@ -140,6 +161,7 @@ function CatalogueCard() {
 export default function HomePage() {
   const { user, loading } = useAuthUser();
   const [stats, setStats] = useState<PlayerStats>(defaultPlayerStats());
+  const [statsStatus, setStatsStatus] = useState<KickOffStatus>("loading");
   const signedIn = Boolean(user);
 
   useEffect(() => {
@@ -148,23 +170,30 @@ export default function HomePage() {
 
   useEffect(() => {
     if (loading) {
+      setStatsStatus("loading");
       return;
     }
     if (!signedIn) {
       setStats(defaultPlayerStats());
+      setStatsStatus("guest");
       return;
     }
     let cancelled = false;
+    setStatsStatus("loading");
     void fetchMyProfileStats()
       .then((next) => {
-        if (!cancelled) {
-          setStats(next);
+        if (cancelled) {
+          return;
         }
+        setStats(next);
+        setStatsStatus("ready");
       })
       .catch(() => {
-        if (!cancelled) {
-          setStats(defaultPlayerStats());
+        if (cancelled) {
+          return;
         }
+        setStats(defaultPlayerStats());
+        setStatsStatus("error");
       });
     return () => {
       cancelled = true;
@@ -176,7 +205,7 @@ export default function HomePage() {
   return (
     <FifaShell active="home">
       <main className="grid grid-cols-12 gap-5 pt-2">
-        <KickOffCard signedIn={signedIn} stats={stats} />
+        <KickOffCard stats={stats} status={statsStatus} />
         <CatalogueCard />
         {featured.map((mode) => (
           <div className="col-span-12 md:col-span-6" key={mode.id}>
