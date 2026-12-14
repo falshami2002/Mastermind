@@ -256,7 +256,8 @@ function DashboardContent() {
 
   const realtime = useLobbyRealtime({
     lobbyId: activeLobby?.id ?? null,
-    enabled: Boolean(activeLobby?.id),
+    lobbyCode: activeLobby?.code ?? null,
+    enabled: Boolean(activeLobby?.id && activeLobby.code),
     initialLobby: activeLobby,
   });
   const { lobby, players, error: realtimeError } = realtime;
@@ -477,6 +478,21 @@ function DashboardContent() {
         <p className="mt-2 max-w-xl text-sm text-[var(--fifa-sub)]">
           Sign in to create or join. Your seat is tied to your account; refresh
           keeps you in the room until you leave.
+        </p>
+        <p className="mt-3 text-xs tracking-[0.14em] uppercase">
+          <Link
+            className="text-[var(--fifa-gold-1)] hover:underline"
+            href="/modes"
+          >
+            Browse game modes
+          </Link>
+          <span className="mx-2 text-white/25">·</span>
+          <Link
+            className="text-[var(--fifa-gold-1)] hover:underline"
+            href="/profile"
+          >
+            Profile / form
+          </Link>
         </p>
       </header>
 

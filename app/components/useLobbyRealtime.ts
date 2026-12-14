@@ -2,23 +2,27 @@
 
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PUBLIC_PLAYER_COLUMNS } from "@/lib/lobbies";
+import { getLobby } from "@/lib/lobby-api";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import type { LobbyPlayer, LobbyWithPlayers } from "@/lib/supabase/types";
 
 type Options = {
   lobbyId: string | null;
+  /** Public lobby code — refresh goes through Next.js (service role), not browser Data API. */
+  lobbyCode: string | null;
   enabled?: boolean;
   initialLobby?: LobbyWithPlayers | null;
 };
 
 /**
- * Subscribes to lobby_players changes for a lobby via Supabase Realtime.
- * Replaces the former API Gateway WebSocket hook.
+ * Subscribes to lobby changes via Realtime, then refreshes through GET /api/lobby/:code.
+ * Avoids browser PostgREST `.from()` so live updates still work when client Data API
+ * access is locked down (server service-role reads remain required).
  */
 export function useLobbyRealtime({
   lobbyId,
+  lobbyCode,
   enabled = true,
   initialLobby = null,
 }: Options) {
@@ -36,7 +40,7 @@ export function useLobbyRealtime({
   }, [initialLobby]);
 
   useEffect(() => {
-    if (!(enabled && lobbyId)) {
+    if (!(enabled && lobbyId && lobbyCode)) {
       refreshRef.current = async () => {};
       setIsConnected(false);
       setLobby(null);
@@ -52,6 +56,7 @@ export function useLobbyRealtime({
     }
 
     const subscribedLobbyId = lobbyId;
+    const subscribedCode = lobbyCode;
     let channel: RealtimeChannel | null = null;
     let cancelled = false;
     let generation = 0;
@@ -63,46 +68,10 @@ export function useLobbyRealtime({
       const myGeneration = ++generation;
 
       try {
-        const supabase = createBrowserSupabaseClient();
-        const { data: lobbyRow, error: lobbyError } = await supabase
-          .from("lobbies")
-          .select("*")
-          .eq("id", subscribedLobbyId)
-          .maybeSingle();
-
+        const next = await getLobby(subscribedCode);
         if (cancelled || myGeneration !== generation) {
           return;
         }
-
-        if (lobbyError) {
-          throw lobbyError;
-        }
-        if (!lobbyRow) {
-          setError("Lobby not found.");
-          return;
-        }
-
-        const { data: playerRows, error: playersError } = await supabase
-          .from("lobby_players")
-          .select(PUBLIC_PLAYER_COLUMNS)
-          .eq("lobby_id", subscribedLobbyId)
-          .order("joined_at", { ascending: true });
-
-        if (cancelled || myGeneration !== generation) {
-          return;
-        }
-
-        if (playersError) {
-          throw playersError;
-        }
-
-        const next: LobbyWithPlayers = {
-          ...lobbyRow,
-          players: (playerRows ?? []).map((player) => ({
-            ...player,
-            client_id: null,
-          })),
-        };
         setLobby(next);
         setPlayers(next.players);
         setError(null);
@@ -119,9 +88,9 @@ export function useLobbyRealtime({
     refreshRef.current = refreshForLobby;
 
     try {
-      const supabase = createBrowserSupabaseClient();
       void refreshForLobby();
 
+      const supabase = createBrowserSupabaseClient();
       channel = supabase
         .channel(`lobby:${subscribedLobbyId}`)
         .on(
@@ -176,7 +145,7 @@ export function useLobbyRealtime({
         void createBrowserSupabaseClient().removeChannel(channel);
       }
     };
-  }, [enabled, lobbyId]);
+  }, [enabled, lobbyCode, lobbyId]);
 
   const refresh = useCallback(async () => {
     await refreshRef.current();

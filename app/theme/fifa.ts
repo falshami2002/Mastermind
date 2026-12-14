@@ -21,11 +21,19 @@ export const FIFA_COLORS = {
   success: "#5BD39A",
 } as const;
 
-export type FifaNavId = "home" | "play" | "login" | "signup";
+export type FifaNavId =
+  | "home"
+  | "play"
+  | "modes"
+  | "profile"
+  | "login"
+  | "signup";
 
 export const FIFA_NAV: { id: FifaNavId; label: string; href: string }[] = [
   { id: "home", label: "HOME", href: "/" },
   { id: "play", label: "PLAY", href: "/dashboard?mode=create" },
+  { id: "modes", label: "MODES", href: "/modes" },
+  { id: "profile", label: "PROFILE", href: "/profile" },
   { id: "login", label: "LOGIN", href: "/login" },
   { id: "signup", label: "SIGN UP", href: "/signup" },
 ];
