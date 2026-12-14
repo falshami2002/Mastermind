@@ -226,8 +226,7 @@ security definer
 set search_path = public
 as $$
 declare
-  v_name text := left(btrim(p_display_name), 24);
-  v_joiner_name text;
+  v_name text := left(btrim(coalesce(p_display_name, '')), 24);
   v_client_id uuid := coalesce(p_client_id, gen_random_uuid());
   v_partner public.matchmaking_queue%rowtype;
   v_lobby public.lobbies%rowtype;
@@ -238,7 +237,7 @@ begin
     raise exception 'userId is required.' using errcode = '22023';
   end if;
   if char_length(v_name) < 2 then
-    raise exception 'displayName must be at least 2 characters.' using errcode = '22023';
+    v_name := 'Guest' || (1000 + floor(random() * 9000)::int)::text;
   end if;
 
   -- Serialize enqueue so two concurrent waiters cannot both miss each other.
@@ -273,19 +272,24 @@ begin
       end;
     end loop;
 
-    -- lobby_players unique on lower(display_name) — disambiguate collisions.
-    v_joiner_name := v_name;
-    if lower(v_joiner_name) = lower(v_partner.display_name) then
-      v_joiner_name := left(v_name || ' 2', 24);
-      if lower(v_joiner_name) = lower(v_partner.display_name) then
-        v_joiner_name := left(v_name || '-B', 24);
-      end if;
+    if lower(v_name) = lower(v_partner.display_name) then
+      -- Put the waiting partner back; caller must pick a different name.
+      insert into public.matchmaking_queue (user_id, display_name, client_id, created_at)
+      values (
+        v_partner.user_id,
+        v_partner.display_name,
+        v_partner.client_id,
+        v_partner.created_at
+      );
+      delete from public.lobbies where id = v_lobby.id;
+      raise exception 'That display name is already taken. Pick another.'
+        using errcode = 'P0001';
     end if;
 
     insert into public.lobby_players (lobby_id, display_name, is_host, client_id, user_id)
     values
       (v_lobby.id, v_partner.display_name, true, v_partner.client_id, v_partner.user_id),
-      (v_lobby.id, v_joiner_name, false, v_client_id, p_user_id);
+      (v_lobby.id, v_name, false, v_client_id, p_user_id);
 
     update public.lobbies
     set status = 'full'

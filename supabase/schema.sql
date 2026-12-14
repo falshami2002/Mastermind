@@ -359,7 +359,7 @@ security definer
 set search_path = public
 as $$
 declare
-  v_name text := left(btrim(p_display_name), 24);
+  v_name text := left(btrim(coalesce(p_display_name, '')), 24);
   v_client_id uuid := coalesce(p_client_id, gen_random_uuid());
   v_lobby public.lobbies%rowtype;
   v_code text;
@@ -369,7 +369,7 @@ begin
     raise exception 'userId is required.' using errcode = '22023';
   end if;
   if char_length(v_name) < 2 then
-    raise exception 'displayName must be at least 2 characters.' using errcode = '22023';
+    v_name := 'Guest' || (1000 + floor(random() * 9000)::int)::text;
   end if;
   if p_max_players is null or p_max_players < 2 or p_max_players > 8 then
     raise exception 'maxPlayers must be an integer between 2 and 8.' using errcode = '22023';
@@ -414,7 +414,7 @@ set search_path = public
 as $$
 declare
   v_code text := upper(regexp_replace(btrim(p_code), '[^A-Za-z0-9]', '', 'g'));
-  v_name text := left(btrim(p_display_name), 24);
+  v_name text := left(btrim(coalesce(p_display_name, '')), 24);
   v_client_id uuid := coalesce(p_client_id, gen_random_uuid());
   v_lobby public.lobbies%rowtype;
   v_count integer;
@@ -429,7 +429,7 @@ begin
     raise exception 'Lobby code is required.' using errcode = '22023';
   end if;
   if char_length(v_name) < 2 then
-    raise exception 'displayName must be at least 2 characters.' using errcode = '22023';
+    v_name := 'Guest' || (1000 + floor(random() * 9000)::int)::text;
   end if;
 
   -- Serialize this user's seat moves before taking lobby locks.

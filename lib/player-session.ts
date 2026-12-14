@@ -1,3 +1,5 @@
+import { ensureDisplayName } from "@/lib/display-names";
+
 export type LobbyMembership = {
   id: string;
   code: string;
@@ -87,7 +89,7 @@ export function defaultPlayerSession(
 ): PlayerSession {
   return {
     clientId: createClientId(),
-    displayName: normalizeSessionDisplayName(partial?.displayName ?? ""),
+    displayName: ensureDisplayName(partial?.displayName ?? ""),
     userId: partial?.userId ?? null,
     lobby: partial?.lobby ?? null,
   };
@@ -110,6 +112,14 @@ export function loadPlayerSession(): PlayerSession {
       const fresh = defaultPlayerSession();
       savePlayerSession(fresh);
       return fresh;
+    }
+    if (parsed.displayName.trim().length < 2) {
+      const withGuest: PlayerSession = {
+        ...parsed,
+        displayName: ensureDisplayName(""),
+      };
+      savePlayerSession(withGuest);
+      return withGuest;
     }
     return parsed;
   } catch {

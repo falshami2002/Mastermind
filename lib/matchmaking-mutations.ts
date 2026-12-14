@@ -1,5 +1,5 @@
+import { ensureDisplayName } from "@/lib/display-names";
 import { isGameModeId } from "@/lib/game-modes";
-import { normalizeDisplayName } from "@/lib/lobbies";
 import { LobbyMutationError } from "@/lib/lobby-mutations";
 import { mapRpcError } from "@/lib/supabase/rpc";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
@@ -25,7 +25,7 @@ export async function enqueueMatchmakingForUser(input: {
   displayName: string;
   clientId: string;
 }): Promise<MatchmakingResult> {
-  const displayName = normalizeDisplayName(input.displayName);
+  const displayName = ensureDisplayName(input.displayName);
   const { data, error } = await adminClient().rpc("enqueue_matchmaking", {
     p_user_id: input.userId,
     p_display_name: displayName,

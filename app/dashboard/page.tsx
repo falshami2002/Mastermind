@@ -831,7 +831,7 @@ function DashboardContent() {
               label="Display name"
               maxLength={24}
               onChange={(event) => persistName(event.target.value)}
-              placeholder="e.g. Firas"
+              placeholder="Guest4821"
               value={displayName}
             />
             {session ? (

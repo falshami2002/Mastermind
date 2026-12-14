@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { normalizeDisplayName, normalizeLobbyCode } from "@/lib/lobbies";
+import { ensureDisplayName } from "@/lib/display-names";
+import { normalizeLobbyCode } from "@/lib/lobbies";
 import { joinLobbyForUser, LobbyMutationError } from "@/lib/lobby-mutations";
 import { isUuid } from "@/lib/player-session";
 import {
@@ -37,7 +38,7 @@ export async function POST(request: Request) {
   }
 
   const code = normalizeLobbyCode(body.code ?? "");
-  const displayName = normalizeDisplayName(body.displayName ?? "");
+  const displayName = ensureDisplayName(body.displayName ?? "");
   const clientId = body.clientId?.trim() ?? "";
 
   if (!isUuid(clientId)) {
