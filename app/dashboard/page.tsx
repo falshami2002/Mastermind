@@ -398,11 +398,9 @@ function DashboardContent() {
         setJoinCode(status.lobby.code);
         return;
       }
-      // Only confirm still-waiting. An empty {waiting:false,lobby:null}
-      // can be a race — keep the local wait + Realtime subscription.
-      if (status.waiting) {
-        setQueueWaiting(true);
-      }
+      // Status is read under the same queue lock as enqueue, so waiting:false
+      // with no lobby means we are truly not queued (e.g. cancelled).
+      setQueueWaiting(status.waiting);
     } catch {
       /* keep waiting; Realtime / fallback will retry */
     }
