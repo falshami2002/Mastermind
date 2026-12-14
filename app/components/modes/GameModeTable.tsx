@@ -12,7 +12,14 @@ type Props = {
   mode: GameMode;
 };
 
-type DemoPhase = "idle" | "live" | "buzzed" | "steal" | "scored" | "missed";
+type DemoPhase =
+  | "idle"
+  | "live"
+  | "buzzed"
+  | "steal"
+  | "scored"
+  | "missed"
+  | "void";
 
 const DEMO_PROMPTS: Record<string, string> = {
   lies: "How many Premier League clubs can you name that have won the FA Cup?",
@@ -57,16 +64,22 @@ export function GameModeTable({ mode }: Props) {
     if (phase === "scored") {
       return "Point you";
     }
-    return "Point opponent";
+    if (phase === "missed") {
+      return "Point opponent";
+    }
+    return "No point";
   }, [mode.phases, phase]);
 
   function resetBoard() {
     setPhase("idle");
     setAnswer("");
+    setBid(8);
     setLivesYou(3);
     setLivesOpp(3);
     setPassLeft(1);
     setCrestIndex(0);
+    setScoreYou(0);
+    setScoreOpp(0);
     setQIndex(1);
     setStatus("Board reset. Start a demo round.");
   }
@@ -95,6 +108,11 @@ export function GameModeTable({ mode }: Props) {
     if (mode.id === "buzzer" || mode.id === "career-paths") {
       setPhase("steal");
       setStatus("Wrong — opponent gets the steal / rest of the path.");
+      return;
+    }
+    if (mode.id === "twenty-questions") {
+      setPhase("void");
+      setStatus("Wrong / timeout — 0 points (demo).");
       return;
     }
     setScoreOpp((value) => value + 1);
@@ -368,7 +386,7 @@ export function GameModeTable({ mode }: Props) {
                 </FifaButton>
                 <FifaButton
                   onClick={() => {
-                    setPhase("scored");
+                    setPhase("void");
                     setStatus("Steal misses — no point (demo).");
                   }}
                   variant="ghost"
@@ -378,7 +396,7 @@ export function GameModeTable({ mode }: Props) {
               </>
             ) : null}
 
-            {phase === "scored" || phase === "missed" ? (
+            {phase === "scored" || phase === "missed" || phase === "void" ? (
               <FifaButton onClick={startLive} variant="solid">
                 Next demo beat
               </FifaButton>
