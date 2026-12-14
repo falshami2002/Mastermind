@@ -381,9 +381,7 @@ function DashboardContent() {
     const generation = queueStatusGenerationRef.current;
     try {
       const status = await getMatchmakingStatus();
-      if (generation !== queueStatusGenerationRef.current) {
-        return;
-      }
+      // A matched lobby always wins — even if cancel bumped generation mid-flight.
       if (status.lobby) {
         const membership = membershipFromLobby(
           status.lobby,
@@ -402,6 +400,10 @@ function DashboardContent() {
         setActiveLobby(status.lobby);
         setQueueWaiting(false);
         setJoinCode(status.lobby.code);
+        return;
+      }
+      // Ignore stale waiting:false from before Find match / cancel started.
+      if (generation !== queueStatusGenerationRef.current) {
         return;
       }
       // Status is read under the same queue lock as enqueue, so waiting:false
@@ -603,8 +605,14 @@ function DashboardContent() {
         await cancelMatchmaking();
         setQueueWaiting(false);
       }
-      if (lobbyId) {
-        await leaveLobby(lobbyId, session.clientId);
+      // If we matched while canceling the queue, leave that lobby too.
+      let leaveId = lobbyId;
+      if (!leaveId) {
+        const seated = await getMyActiveLobby();
+        leaveId = seated?.id ?? null;
+      }
+      if (leaveId) {
+        await leaveLobby(leaveId, session.clientId);
       }
       const cleared = clearLobbyMembership();
       setSession(cleared);
@@ -658,28 +666,22 @@ function DashboardContent() {
   }
 
   async function onFindMatch() {
-    if (!(session && signedIn) || hasMembership) {
+    if (!(session && signedIn) || hasMembership || busy) {
       return;
     }
-    // Invalidate in-flight status from a prior cancel / DELETE wake.
+    // Invalidate in-flight waiting:false from a prior cancel / DELETE wake.
+    // Always apply this enqueue's own result (busy prevents overlapping finds).
     queueStatusGenerationRef.current += 1;
-    const generation = queueStatusGenerationRef.current;
     setBusy(true);
     setFormError(null);
     try {
       const result = await enqueueMatchmaking(displayName, session.clientId);
-      if (generation !== queueStatusGenerationRef.current) {
-        return;
-      }
       if (result.lobby) {
         await applyMatchedLobby(result.lobby);
       } else {
         setQueueWaiting(true);
       }
     } catch (err) {
-      if (generation !== queueStatusGenerationRef.current) {
-        return;
-      }
       setFormError(
         err instanceof Error ? err.message : "Could not find a match."
       );
@@ -690,15 +692,21 @@ function DashboardContent() {
   }
 
   async function onCancelQueue() {
-    if (!signedIn) {
+    if (!signedIn || busy) {
       return;
     }
-    // Invalidate in-flight status so a late waiting:true cannot reopen search UI.
+    // Invalidate stale waiting:true; lobby results from refresh still apply.
     queueStatusGenerationRef.current += 1;
     setBusy(true);
     setFormError(null);
     try {
       await cancelMatchmaking();
+      // Partner may have seated us between the status wake and this cancel.
+      const status = await getMatchmakingStatus();
+      if (status.lobby) {
+        await applyMatchedLobby(status.lobby);
+        return;
+      }
       setQueueWaiting(false);
     } catch (err) {
       setFormError(
