@@ -95,3 +95,38 @@ export function openMatchTurn(matchId: string, targetPlayerId?: string) {
     body: JSON.stringify({ targetPlayerId }),
   });
 }
+
+export function raiseMatchBid(matchId: string) {
+  return readMatch(`/api/match/${encodeURIComponent(matchId)}/bid`, {
+    method: "POST",
+    body: JSON.stringify({ action: "raise" }),
+  });
+}
+
+export function challengeMatchBid(matchId: string) {
+  return readMatch(`/api/match/${encodeURIComponent(matchId)}/bid`, {
+    method: "POST",
+    body: JSON.stringify({ action: "challenge" }),
+  });
+}
+
+export function proveMatchBid(matchId: string) {
+  return readMatch(`/api/match/${encodeURIComponent(matchId)}/bid`, {
+    method: "POST",
+    body: JSON.stringify({ action: "prove" }),
+  });
+}
+
+export function passMatchTurn(matchId: string) {
+  return readMatch(`/api/match/${encodeURIComponent(matchId)}/pass`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export function resolveMatchTimeout(matchId: string) {
+  return readMatch(`/api/match/${encodeURIComponent(matchId)}/timeout`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}

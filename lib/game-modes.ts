@@ -47,11 +47,11 @@ export const GAME_MODES: GameMode[] = [
       "Ten quick questions. Buzz first to answer; wrong gives your opponent one steal chance.",
     rules: [
       "Ten rapid-fire football questions.",
+      "Words stream onto the board one by one — buzz anytime.",
       "First buzz locks the board for that player.",
       "Correct = point. Wrong = opponent gets one chance.",
-      "No buzz / both miss = move on.",
     ],
-    phases: ["Question", "Buzz lock", "Answer", "Steal"],
+    phases: ["Stream", "Buzz lock", "Answer", "Steal"],
     accent: "#FF9F1A",
     artKey: "ball",
   },

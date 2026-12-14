@@ -2,8 +2,13 @@ import type { GameModeId } from "@/lib/game-modes";
 import { isGameModeId } from "@/lib/game-modes";
 import {
   advanceAfterBetween,
+  challengeBid as engineChallengeBid,
+  raiseBid as engineRaiseBid,
+  resolvePhaseTimeout as engineResolveTimeout,
   revealNextCrest as engineRevealCrest,
+  startProve as engineStartProve,
   submitAnswer as engineSubmitAnswer,
+  usePass as engineUsePass,
   MatchEngineError,
   openAnswerFor,
   questionTotalForMode,
@@ -276,6 +281,95 @@ export async function openAnswerTurnForUser(input: {
   const { version } = internal;
   try {
     const next = openAnswerFor(internal, targetId);
+    return await saveState(input.userId, next, version);
+  } catch (error) {
+    rethrowEngine(error);
+  }
+}
+
+export async function raiseBidForUser(input: {
+  userId: string;
+  matchId: string;
+}): Promise<MatchPublic> {
+  const internal = await loadInternal(input.matchId);
+  const me = internal.players.find((player) => player.user_id === input.userId);
+  if (!me) {
+    throw new MatchMutationError("You are not in this match.", 403);
+  }
+  const { version } = internal;
+  try {
+    const next = engineRaiseBid(internal, me.id);
+    return await saveState(input.userId, next, version);
+  } catch (error) {
+    rethrowEngine(error);
+  }
+}
+
+export async function challengeBidForUser(input: {
+  userId: string;
+  matchId: string;
+}): Promise<MatchPublic> {
+  const internal = await loadInternal(input.matchId);
+  const me = internal.players.find((player) => player.user_id === input.userId);
+  if (!me) {
+    throw new MatchMutationError("You are not in this match.", 403);
+  }
+  const { version } = internal;
+  try {
+    const next = engineChallengeBid(internal, me.id);
+    return await saveState(input.userId, next, version);
+  } catch (error) {
+    rethrowEngine(error);
+  }
+}
+
+export async function startProveForUser(input: {
+  userId: string;
+  matchId: string;
+}): Promise<MatchPublic> {
+  const internal = await loadInternal(input.matchId);
+  const me = internal.players.find((player) => player.user_id === input.userId);
+  if (!me) {
+    throw new MatchMutationError("You are not in this match.", 403);
+  }
+  const { version } = internal;
+  try {
+    const next = engineStartProve(internal, me.id);
+    return await saveState(input.userId, next, version);
+  } catch (error) {
+    rethrowEngine(error);
+  }
+}
+
+export async function usePassForUser(input: {
+  userId: string;
+  matchId: string;
+}): Promise<MatchPublic> {
+  const internal = await loadInternal(input.matchId);
+  const me = internal.players.find((player) => player.user_id === input.userId);
+  if (!me) {
+    throw new MatchMutationError("You are not in this match.", 403);
+  }
+  const { version } = internal;
+  try {
+    const next = engineUsePass(internal, me.id);
+    return await saveState(input.userId, next, version);
+  } catch (error) {
+    rethrowEngine(error);
+  }
+}
+
+export async function resolveTimeoutForUser(input: {
+  userId: string;
+  matchId: string;
+}): Promise<MatchPublic> {
+  const internal = await loadInternal(input.matchId);
+  if (!internal.players.some((player) => player.user_id === input.userId)) {
+    throw new MatchMutationError("You are not in this match.", 403);
+  }
+  const { version } = internal;
+  try {
+    const next = engineResolveTimeout(internal);
     return await saveState(input.userId, next, version);
   } catch (error) {
     rethrowEngine(error);

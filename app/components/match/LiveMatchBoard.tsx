@@ -10,22 +10,39 @@ import {
   advanceMatch,
   answerMatch,
   buzzMatch,
+  challengeMatchBid,
   getMatch,
   MatchApiError,
-  openMatchTurn,
+  passMatchTurn,
+  proveMatchBid,
+  raiseMatchBid,
+  resolveMatchTimeout,
   revealMatchCrest,
 } from "@/lib/match-api";
+import { visibleBuzzerPrompt } from "@/lib/match-engine";
 import type { MatchPublic } from "@/lib/match-types";
 
 type Props = {
   initialMatch: MatchPublic;
 };
 
+function secondsLeft(endsAt: string | null, nowMs: number): number | null {
+  if (!endsAt) {
+    return null;
+  }
+  const endsMs = Date.parse(endsAt);
+  if (Number.isNaN(endsMs)) {
+    return null;
+  }
+  return Math.max(0, Math.ceil((endsMs - nowMs) / 1000));
+}
+
 export function LiveMatchBoard({ initialMatch }: Props) {
   const [match, setMatch] = useState(initialMatch);
   const [answer, setAnswer] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
     if (match.status !== "active") {
@@ -47,23 +64,92 @@ export function LiveMatchBoard({ initialMatch }: Props) {
     };
   }, [match.id, match.status]);
 
+  useEffect(() => {
+    if (match.status !== "active") {
+      return;
+    }
+    const needsTick =
+      match.mode === "buzzer" ||
+      Boolean(match.phase_ends_at) ||
+      match.mode === "career-paths";
+    if (!needsTick) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 100);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [match.status, match.mode, match.phase_ends_at]);
+
+  useEffect(() => {
+    if (
+      match.status !== "active" ||
+      !match.phase_ends_at ||
+      busy ||
+      Date.parse(match.phase_ends_at) > nowMs
+    ) {
+      return;
+    }
+    let cancelled = false;
+    setBusy(true);
+    void resolveMatchTimeout(match.id)
+      .then((next) => {
+        if (!cancelled) {
+          setMatch(next);
+          setAnswer("");
+          setError(null);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled && err instanceof MatchApiError && err.match) {
+          const snapshot = err.match;
+          setMatch((current) =>
+            snapshot.version >= current.version ? snapshot : current
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setBusy(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [busy, match.id, match.phase_ends_at, match.status, nowMs]);
+
   const mode = getGameMode(match.mode);
   const youId = match.your_player_id ?? null;
-  const you = match.players.find((player) => player.id === youId) ?? null;
   const isAnswering = Boolean(youId && match.answering_player_id === youId);
-  const canBuzz = match.phase === "open" && match.status === "active";
+  const canBuzz =
+    (match.mode === "buzzer" || match.mode === "career-paths") &&
+    match.phase === "open" &&
+    match.status === "active";
   const canReveal =
     match.mode === "career-paths" &&
     (match.phase === "open" || match.phase === "steal");
   const canAdvance = match.phase === "between";
-  const canOpenTurn =
-    match.status === "active" &&
-    (match.phase === "open" || match.phase === "prompt") &&
-    match.mode !== "buzzer" &&
-    match.mode !== "career-paths";
+  const bid = match.prompt_payload.bid ?? 0;
+  const bidderId = match.prompt_payload.bidder_id ?? null;
+  const canRaise = match.mode === "lies" && match.phase === "open";
+  const canChallenge =
+    canRaise && bid > 0 && bidderId !== null && bidderId !== youId;
+  const canProve =
+    canRaise && bid > 0 && bidderId !== null && bidderId === youId;
+  const canPass =
+    match.mode === "what-do-you-know" &&
+    isAnswering &&
+    (match.prompt_payload.passes?.[youId ?? ""] ?? 0) > 0;
 
   const crests = match.prompt_payload.crests ?? [];
   const revealed = match.prompt_payload.revealed ?? 0;
+  const promptDisplay =
+    match.mode === "buzzer"
+      ? visibleBuzzerPrompt(match, nowMs)
+      : match.prompt_text;
+  const timerSeconds = secondsLeft(match.phase_ends_at, nowMs);
 
   const scoreline = useMemo(
     () =>
@@ -95,6 +181,13 @@ export function LiveMatchBoard({ initialMatch }: Props) {
     }
   }
 
+  let answerPlaceholder = "Type and lock in…";
+  if (match.mode === "lies") {
+    answerPlaceholder = "List answers separated by commas…";
+  } else if (match.mode === "what-do-you-know") {
+    answerPlaceholder = "Name one in the category…";
+  }
+
   return (
     <div className="grid grid-cols-12 gap-5">
       <Panel className="col-span-12 lg:col-span-8" hoverLift={false}>
@@ -113,6 +206,7 @@ export function LiveMatchBoard({ initialMatch }: Props) {
               <p className="mt-2 text-sm" style={{ color: FIFA_COLORS.sub }}>
                 Q{match.question_index + 1} / {match.question_total} · phase{" "}
                 {match.phase}
+                {timerSeconds === null ? "" : ` · ${timerSeconds}s`}
               </p>
             </div>
             <div className="border border-white/15 bg-black/35 px-4 py-3 text-sm text-white">
@@ -125,7 +219,14 @@ export function LiveMatchBoard({ initialMatch }: Props) {
               Prompt
             </p>
             <p className="fifa-display mt-2 text-2xl text-white md:text-3xl">
-              {match.prompt_text}
+              {promptDisplay}
+              {match.mode === "buzzer" &&
+              match.phase === "open" &&
+              promptDisplay.length < match.prompt_text.length ? (
+                <span className="ml-1 inline-block animate-pulse text-white/35">
+                  …
+                </span>
+              ) : null}
             </p>
 
             {match.mode === "career-paths" ? (
@@ -141,12 +242,49 @@ export function LiveMatchBoard({ initialMatch }: Props) {
               </div>
             ) : null}
 
+            {match.mode === "lies" ? (
+              <p className="mt-4 text-sm text-white/80">
+                Bid{" "}
+                <span className="font-semibold text-[var(--fifa-gold-1)]">
+                  {bid}
+                </span>
+                {bidderId
+                  ? ` · ${
+                      match.players.find((player) => player.id === bidderId)
+                        ?.display_name ?? "bidder"
+                    }`
+                  : " · waiting for a raise"}
+              </p>
+            ) : null}
+
+            {match.mode === "what-do-you-know" ? (
+              <div className="mt-4 flex flex-wrap gap-4 text-sm text-white/80">
+                {match.players
+                  .slice()
+                  .sort((a, b) => a.seat - b.seat)
+                  .map((player) => (
+                    <span key={player.id}>
+                      {player.display_name}:{" "}
+                      <strong style={{ color: FIFA_COLORS.success }}>
+                        {match.prompt_payload.lives?.[player.id] ?? 3} lives
+                      </strong>
+                      <span className="text-white/45">
+                        {" "}
+                        · {match.prompt_payload.passes?.[player.id] ?? 1} pass
+                      </span>
+                    </span>
+                  ))}
+              </div>
+            ) : null}
+
             {isAnswering ? (
               <div className="mt-5 max-w-md">
                 <FifaField
-                  label="Your answer"
+                  label={
+                    match.mode === "lies" ? "Prove your bid" : "Your answer"
+                  }
                   onChange={(event) => setAnswer(event.target.value)}
-                  placeholder="Type and lock in…"
+                  placeholder={answerPlaceholder}
                   value={answer}
                 />
               </div>
@@ -176,13 +314,43 @@ export function LiveMatchBoard({ initialMatch }: Props) {
               </FifaButton>
             ) : null}
 
-            {canOpenTurn && you ? (
+            {canRaise ? (
               <FifaButton
                 disabled={busy}
-                onClick={() => void run(() => openMatchTurn(match.id, you.id))}
+                onClick={() => void run(() => raiseMatchBid(match.id))}
+                variant="ghost"
+              >
+                Raise bid
+              </FifaButton>
+            ) : null}
+
+            {canChallenge ? (
+              <FifaButton
+                disabled={busy}
+                onClick={() => void run(() => challengeMatchBid(match.id))}
                 variant="solid"
               >
-                Open my turn
+                Challenge
+              </FifaButton>
+            ) : null}
+
+            {canProve ? (
+              <FifaButton
+                disabled={busy}
+                onClick={() => void run(() => proveMatchBid(match.id))}
+                variant="solid"
+              >
+                Prove it (30s)
+              </FifaButton>
+            ) : null}
+
+            {canPass ? (
+              <FifaButton
+                disabled={busy}
+                onClick={() => void run(() => passMatchTurn(match.id))}
+                variant="ghost"
+              >
+                Pass
               </FifaButton>
             ) : null}
 
@@ -250,8 +418,9 @@ export function LiveMatchBoard({ initialMatch }: Props) {
             className="mt-auto text-xs leading-relaxed"
             style={{ color: FIFA_COLORS.sub }}
           >
-            Server grades answers. Buzz is atomic. Re-run
-            `supabase/match-schema.sql` if start fails on missing questions.
+            Buzzer streams words. Career Paths reveals crests. Lies bids then
+            proves in 30s. WDYK runs 5s turns with lives/passes. 20Q is a timed
+            solo battery per half.
           </p>
         </div>
       </Panel>

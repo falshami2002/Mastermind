@@ -58,4 +58,7 @@ Mutations require a signed-in Supabase Auth cookie session (`401` otherwise) and
 - `POST /api/match/:id/buzz` `{ "expectedVersion" }`
 - `POST /api/match/:id/answer` `{ "answer" }`
 - `POST /api/match/:id/reveal` · `POST /api/match/:id/advance` · `POST /api/match/:id/open-turn`
+- `POST /api/match/:id/bid` `{ "action": "raise" | "challenge" | "prove" }` (Lies)
+- `POST /api/match/:id/pass` (What Do You Know)
+- `POST /api/match/:id/timeout` (expires timed phases)
 - `GET /api/profile/stats` (signed-in W/L, form, mode splits)

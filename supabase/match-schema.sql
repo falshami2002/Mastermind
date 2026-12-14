@@ -350,6 +350,48 @@ begin
     v_seat := v_seat + 1;
   end loop;
 
+  -- Mode bootstrap that needs seat ids (after match_players exist).
+  if p_mode = 'buzzer' then
+    update public.matches
+    set prompt_payload = coalesce(prompt_payload, '{}'::jsonb) || jsonb_build_object(
+      'words', to_jsonb(string_to_array(trim(both from prompt_text), ' ')),
+      'stream_started_at', to_char(timezone('utc', now()), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+    )
+    where id = v_match.id
+    returning * into v_match;
+  elsif p_mode = 'what-do-you-know' then
+    update public.matches
+    set phase = 'answering',
+        answering_player_id = v_player_a,
+        buzz_player_id = v_player_a,
+        phase_ends_at = timezone('utc', now()) + interval '5 seconds',
+        prompt_payload = coalesce(prompt_payload, '{}'::jsonb) || jsonb_build_object(
+          'lives', jsonb_build_object(v_player_a::text, 3, v_player_b::text, 3),
+          'passes', jsonb_build_object(v_player_a::text, 1, v_player_b::text, 1),
+          'used_answers', '[]'::jsonb
+        )
+    where id = v_match.id
+    returning * into v_match;
+  elsif p_mode = 'twenty-questions' then
+    update public.matches
+    set phase = 'answering',
+        answering_player_id = v_player_a,
+        buzz_player_id = v_player_a,
+        phase_ends_at = timezone('utc', now()) + interval '15 seconds',
+        prompt_payload = coalesce(prompt_payload, '{}'::jsonb) || jsonb_build_object(
+          'battery_player_id', v_player_a
+        )
+    where id = v_match.id
+    returning * into v_match;
+  elsif p_mode = 'lies' then
+    update public.matches
+    set prompt_payload = coalesce(prompt_payload, '{}'::jsonb) || jsonb_build_object(
+      'bid', 0
+    )
+    where id = v_match.id
+    returning * into v_match;
+  end if;
+
   update public.lobbies
   set status = 'in_progress'
   where id = p_lobby_id;
