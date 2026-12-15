@@ -75,8 +75,8 @@
     },
 
     "seed": {
-      // If enabled, seeds the database after migrations during a db reset.
-      "enabled": true,
+      // Disabled until a seed.sql exists. Schema is applied manually (see README).
+      "enabled": false,
       // Specifies an ordered list of seed files to load during db reset.
       // Supports glob patterns relative to supabase directory: "./seeds/*.sql"
       "sql_paths": ["./seed.sql"]

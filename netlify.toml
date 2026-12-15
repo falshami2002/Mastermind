@@ -1,9 +1,12 @@
 [build]
-  command = "bun run build"
+  # Force Bun install: Netlify’s auto-detect still keys off `bun.lockb`, while
+  # this repo uses the text `bun.lock` from Bun 1.2+.
+  command = "bun install --frozen-lockfile && bun run build"
   publish = ".next"
 
 [build.environment]
   NODE_VERSION = "22"
+  BUN_VERSION = "1.4.5"
 
 [[plugins]]
   package = "@netlify/plugin-nextjs"
