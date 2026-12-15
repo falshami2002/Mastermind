@@ -53,6 +53,7 @@ import {
   updatePlayerSession,
 } from "@/lib/player-session";
 import { seedDisplayNameIfEmpty } from "@/lib/player-session-seed";
+import { signInAnonymously } from "@/lib/supabase/anonymous";
 import type { LobbyWithPlayers } from "@/lib/supabase/types";
 
 type PlayPath = "find" | "friend";
@@ -143,6 +144,7 @@ function DashboardContent() {
   const [joinCode, setJoinCode] = useState(codeFromUrl);
   const [activeLobby, setActiveLobby] = useState<LobbyWithPlayers | null>(null);
   const [busy, setBusy] = useState(false);
+  const [guestBusy, setGuestBusy] = useState(false);
   const [restoring, setRestoring] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
   const [shareStatus, setShareStatus] = useState<string | null>(null);
@@ -899,7 +901,7 @@ function DashboardContent() {
                       return `Saved seat in ${session?.lobby?.code ?? "lobby"} could not be restored.`;
                     }
                     if (!signedIn) {
-                      return "Sign in to find a match or play a friend.";
+                      return "Continue as a guest, or sign in to play.";
                     }
                     return "One shared queue — or invite a friend with a code.";
                   })()}
@@ -970,14 +972,36 @@ function DashboardContent() {
               <div className="flex flex-col gap-3">
                 <p className="text-sm text-[var(--fifa-sub)]">
                   {joinCode.trim().length >= 4
-                    ? `Invite code ${joinCode} is ready. Sign in to join.`
-                    : "Lobbies are tied to your Auth account."}
+                    ? `Invite code ${joinCode} is ready. Continue as a guest or sign in to join.`
+                    : "Play as a guest, or sign in to keep your account across devices."}
                 </p>
+                <button
+                  className="inline-flex items-center justify-center border border-[var(--fifa-gold-1)] bg-[var(--fifa-gold-1)] px-4 py-3 text-center text-xs font-semibold tracking-[0.16em] text-black uppercase transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
+                  disabled={guestBusy}
+                  onClick={() => {
+                    setGuestBusy(true);
+                    setFormError(null);
+                    void signInAnonymously()
+                      .catch((err: unknown) => {
+                        setFormError(
+                          err instanceof Error
+                            ? err.message
+                            : "Could not start a guest session."
+                        );
+                      })
+                      .finally(() => {
+                        setGuestBusy(false);
+                      });
+                  }}
+                  type="button"
+                >
+                  {guestBusy ? "Starting guest…" : "Continue as guest"}
+                </button>
                 <Link
-                  className="inline-flex items-center justify-center border border-[var(--fifa-gold-1)] bg-[var(--fifa-gold-1)] px-4 py-3 text-center text-xs font-semibold tracking-[0.16em] text-black uppercase transition hover:brightness-110"
+                  className="inline-flex items-center justify-center border border-white/20 bg-black/30 px-4 py-3 text-center text-xs font-semibold tracking-[0.16em] text-white uppercase transition hover:border-white/40"
                   href={loginHref}
                 >
-                  Sign in to play
+                  Sign in
                 </Link>
                 <Link
                   className="text-center text-xs tracking-[0.14em] text-[var(--fifa-gold-1)] uppercase hover:underline"
