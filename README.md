@@ -39,7 +39,7 @@ bun run dev
 
 Open `/dashboard` to **Find match** (shared queue, no mode split) or **Play a friend** (create/join code). Seats are bound to Auth users (`lobby_players.user_id`). Friend lobbies pick any number of modes for a playlist series; queue lobbies each vote one mode and play both. If series points tie, host starts sudden-death **Buzzer** rounds until someone answers correctly. Blank display names become `Guest####`; duplicate names in a lobby/match are rejected. Find match waits on Supabase Realtime (`matchmaking_queue` DELETE wake) plus a slow fallback poll — not a 1s chatter loop. Invite links stay public to browse. Without env vars, API routes return `503`.
 
-Auth: enable the Email provider under Authentication → Providers, then use `/signup` and `/login`.
+Auth: enable the Email provider under Authentication → Providers for `/signup` and `/login`. For guest play, also enable **Anonymous sign-ins** (Dashboard → Authentication → Providers, and `auth.enable_anonymous_sign_ins` in `supabase/config.jsonc`). Anonymous users are normal `auth.users` rows (`is_anonymous`), so lobby/match seats bound to `user_id` keep working via the same cookie session + service-role RPCs.
 
 ### Netlify
 
