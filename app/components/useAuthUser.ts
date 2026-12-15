@@ -20,11 +20,14 @@ export function useAuthUser() {
     let cancelled = false;
     const supabase = createBrowserSupabaseClient();
 
-    void supabase.auth.getUser().then(({ data }) => {
-      if (!cancelled) {
-        setUser(data.user);
-        setLoading(false);
+    // Hydrate from local session first so a flaky getUser() cannot clear a
+    // valid login or leave the UI stuck waiting for an auth event.
+    void supabase.auth.getSession().then(({ data }) => {
+      if (cancelled) {
+        return;
       }
+      setUser(data.session?.user ?? null);
+      setLoading(false);
     });
 
     const {

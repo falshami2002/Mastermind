@@ -5,6 +5,9 @@ import { isSupabaseConfigured } from "@/lib/supabase/env";
 /**
  * Ensure there is an Auth user for play. Guests get an anonymous session
  * (requires Anonymous sign-ins enabled in the Supabase project).
+ *
+ * Always prefer an existing local session before signing in anonymously so a
+ * transient getUser() failure cannot wipe a still-valid email or guest login.
  */
 export async function ensurePlaySession(): Promise<User> {
   if (!isSupabaseConfigured()) {
@@ -12,11 +15,25 @@ export async function ensurePlaySession(): Promise<User> {
   }
 
   const supabase = createBrowserSupabaseClient();
+
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  if (session?.user) {
+    return session.user;
+  }
+
   const {
     data: { user },
+    error: userError,
   } = await supabase.auth.getUser();
   if (user) {
     return user;
+  }
+  // Network / auth API failures with no local session: do not invent a guest
+  // on top of a broken lookup — surface the error instead.
+  if (userError && !isMissingSessionError(userError.message)) {
+    throw new Error(userError.message);
   }
 
   const { data, error } = await supabase.auth.signInAnonymously();
@@ -27,4 +44,13 @@ export async function ensurePlaySession(): Promise<User> {
     );
   }
   return data.user;
+}
+
+function isMissingSessionError(message: string): boolean {
+  const lower = message.toLowerCase();
+  return (
+    lower.includes("auth session missing") ||
+    lower.includes("session missing") ||
+    lower.includes("not authenticated")
+  );
 }
