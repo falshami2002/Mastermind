@@ -6,8 +6,9 @@ import { isSupabaseConfigured } from "@/lib/supabase/env";
  * Ensure there is an Auth user for play. Guests get an anonymous session
  * (requires Anonymous sign-ins enabled in the Supabase project).
  *
- * Always prefer an existing local session before signing in anonymously so a
- * transient getUser() failure cannot wipe a still-valid email or guest login.
+ * Prefer an existing local session before signing in anonymously. Re-apply
+ * that session with setSession so onAuthStateChange listeners update — a bare
+ * getSession return would leave the UI stuck without an auth event.
  */
 export async function ensurePlaySession(): Promise<User> {
   if (!isSupabaseConfigured()) {
@@ -20,7 +21,14 @@ export async function ensurePlaySession(): Promise<User> {
     data: { session },
   } = await supabase.auth.getSession();
   if (session?.user) {
-    return session.user;
+    const { data, error } = await supabase.auth.setSession({
+      access_token: session.access_token,
+      refresh_token: session.refresh_token,
+    });
+    if (error) {
+      throw new Error(error.message);
+    }
+    return data.user ?? session.user;
   }
 
   const {

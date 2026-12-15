@@ -1,6 +1,5 @@
 "use client";
 
-import type { User } from "@supabase/supabase-js";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -15,18 +14,10 @@ import { ensurePlaySession } from "@/lib/supabase/ensure-play-session";
 export default function MatchPage() {
   const params = useParams<{ id: string }>();
   const matchId = typeof params.id === "string" ? params.id : "";
-  const { user: authUser, loading: authLoading } = useAuthUser();
-  const [bootUser, setBootUser] = useState<User | null>(null);
-  const user = authUser ?? bootUser;
+  const { user, loading: authLoading } = useAuthUser();
   const [match, setMatch] = useState<MatchPublic | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    if (authUser) {
-      setBootUser(null);
-    }
-  }, [authUser]);
 
   useEffect(() => {
     if (authLoading || !matchId) {
@@ -34,21 +25,15 @@ export default function MatchPage() {
     }
     if (!user) {
       let cancelled = false;
-      void ensurePlaySession()
-        .then((next) => {
-          if (!cancelled) {
-            setBootUser(next);
-            setError(null);
-          }
-        })
-        .catch((err: unknown) => {
-          if (!cancelled) {
-            setLoading(false);
-            setError(
-              err instanceof Error ? err.message : "Could not join as guest."
-            );
-          }
-        });
+      // setSession inside ensurePlaySession updates useAuthUser via auth events.
+      void ensurePlaySession().catch((err: unknown) => {
+        if (!cancelled) {
+          setLoading(false);
+          setError(
+            err instanceof Error ? err.message : "Could not join as guest."
+          );
+        }
+      });
       return () => {
         cancelled = true;
       };
