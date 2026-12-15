@@ -41,6 +41,10 @@ Open `/dashboard` to **Find match** (shared queue, no mode split) or **Play a fr
 
 Auth: enable the Email provider under Authentication → Providers, then use `/signup` and `/login`.
 
+### Netlify
+
+`netlify.toml` builds with Bun (`BUN_VERSION=1.4.5`) and `@netlify/plugin-nextjs` (publish `.next`). Set the same three Supabase env vars in the Netlify UI (including `SUPABASE_SERVICE_ROLE_KEY`). In Supabase Auth → URL configuration, add the Netlify site URL and `https://<your-site>/login` to the redirect allow-list.
+
 ### Data API (PostgREST)
 
 **Keep the Supabase Data API enabled.** Server routes call `.rpc()` / `.from()` with `SUPABASE_SERVICE_ROLE_KEY` through PostgREST. Turning the Data API fully off breaks lobbies (Auth can still work). Lock down by keeping mutation RPCs **service_role only** (already in `schema.sql`). Browser lobby refresh uses `GET /api/lobby/:code`, not client `.from()`.

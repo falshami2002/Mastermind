@@ -1,0 +1,32 @@
+# Supabase
+
+Local CLI config (`config.jsonc`) for Supabase CLI v3+, plus the hand-maintained schema SQL this app applies to hosted projects.
+
+## Hosted project (current workflow)
+
+Create a free project at [supabase.com](https://supabase.com), then in the SQL editor run **in order**:
+
+1. `schema.sql` — lobbies, players, RLS, Realtime publication for lobbies
+2. `match-schema.sql` — matches / seats (keeps `matches` **out** of Realtime; publishes `match_players`)
+3. `profile-schema.sql` — `player_stats` W/L
+4. `matchmaking-schema.sql` — shared queue, mode votes / playlists, sudden death
+
+Re-run after pulls that change these files. Keep the **Data API** enabled; mutation RPCs stay **service_role** only.
+
+App env (also set these in Netlify → Environment variables):
+
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+- `SUPABASE_SERVICE_ROLE_KEY` (server-only)
+
+Auth → URL configuration: Site URL + redirect allow-list must include your Netlify origin and `https://<site>/login` (password reset).
+
+## Local CLI
+
+```bash
+bunx supabase start   # needs Docker
+```
+
+`config.jsonc` is the CLI v3 default. Seeds are **off** (`db.seed.enabled = false`) because there is no `seed.sql` yet. `db.migrations.schema_paths` is empty — the `*.sql` files above are **not** wired as CLI migrations. Prefer the SQL editor on the hosted project until those files are converted into `supabase/migrations/`.
+
+Do not commit `.temp/`, `.branches`, or env files with secrets (see `.gitignore`).

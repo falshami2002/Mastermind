@@ -8,7 +8,8 @@
   "files": {
     // Ultracite already provides the `**` catch-all; Biome forbids adding another.
     // Folder ignores use `!name` (Biome 2.2+), not `!name/**`.
-    "includes": ["!public", "!.next", "!node_modules", "!coverage"]
+    // Ignore Supabase CLI generated config; schema SQL is docs-style, not app code.
+    "includes": ["!public", "!.next", "!node_modules", "!coverage", "!supabase"]
   },
   "linter": {
     "rules": {
