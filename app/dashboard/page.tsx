@@ -1,5 +1,6 @@
 "use client";
 
+import type { User } from "@supabase/supabase-js";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { FormEvent } from "react";
@@ -92,12 +93,15 @@ function DashboardContent() {
       ? "join"
       : "create";
   const {
-    user,
+    user: authUser,
     loading: authLoading,
     displayName: authDisplayName,
-    canPlay,
   } = useAuthUser();
+  const [bootUser, setBootUser] = useState<User | null>(null);
   const [guestBootError, setGuestBootError] = useState<string | null>(null);
+  // ensurePlaySession may recover a local session without an auth event.
+  const user = authUser ?? bootUser;
+  const canPlay = Boolean(user);
 
   const setPlayPath = useCallback(
     (next: PlayPath) => {
@@ -522,6 +526,12 @@ function DashboardContent() {
   );
   const hasMembership = Boolean(canPlay && (activeLobby || session?.lobby));
 
+  useEffect(() => {
+    if (authUser) {
+      setBootUser(null);
+    }
+  }, [authUser]);
+
   // Guests play via anonymous Auth (no email). Enable Anonymous sign-ins in Supabase.
   useEffect(() => {
     if (authLoading || user) {
@@ -529,13 +539,20 @@ function DashboardContent() {
       return;
     }
     let cancelled = false;
-    void ensurePlaySession().catch((err: unknown) => {
-      if (!cancelled) {
-        setGuestBootError(
-          err instanceof Error ? err.message : "Could not start as guest."
-        );
-      }
-    });
+    void ensurePlaySession()
+      .then((next) => {
+        if (!cancelled) {
+          setBootUser(next);
+          setGuestBootError(null);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setGuestBootError(
+            err instanceof Error ? err.message : "Could not start as guest."
+          );
+        }
+      });
     return () => {
       cancelled = true;
     };
