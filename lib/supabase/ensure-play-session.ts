@@ -1,4 +1,5 @@
 import type { User } from "@supabase/supabase-js";
+import { notifyAuthLocalSync } from "@/lib/supabase/auth-local-sync";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 
@@ -6,9 +7,9 @@ import { isSupabaseConfigured } from "@/lib/supabase/env";
  * Ensure there is an Auth user for play. Guests get an anonymous session
  * (requires Anonymous sign-ins enabled in the Supabase project).
  *
- * Prefer an existing local session before signing in anonymously. Re-apply
- * that session with setSession so onAuthStateChange listeners update — a bare
- * getSession return would leave the UI stuck without an auth event.
+ * Prefer an existing local session before signing in anonymously. When a
+ * local session is already present, notify auth hooks to re-read it instead
+ * of calling setSession (which can fail closed on transient Auth errors).
  */
 export async function ensurePlaySession(): Promise<User> {
   if (!isSupabaseConfigured()) {
@@ -21,14 +22,8 @@ export async function ensurePlaySession(): Promise<User> {
     data: { session },
   } = await supabase.auth.getSession();
   if (session?.user) {
-    const { data, error } = await supabase.auth.setSession({
-      access_token: session.access_token,
-      refresh_token: session.refresh_token,
-    });
-    if (error) {
-      throw new Error(error.message);
-    }
-    return data.user ?? session.user;
+    notifyAuthLocalSync();
+    return session.user;
   }
 
   const {
@@ -36,6 +31,7 @@ export async function ensurePlaySession(): Promise<User> {
     error: userError,
   } = await supabase.auth.getUser();
   if (user) {
+    notifyAuthLocalSync();
     return user;
   }
   // Network / auth API failures with no local session: do not invent a guest
