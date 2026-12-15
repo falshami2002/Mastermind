@@ -42,5 +42,16 @@ export function useAuthUser() {
     };
   }, []);
 
-  return { user, loading, displayName: displayNameFromUser(user) };
+  const isAnonymous = Boolean(user?.is_anonymous);
+
+  return {
+    user,
+    loading,
+    displayName: displayNameFromUser(user),
+    isAnonymous,
+    /** Permanent account (not anonymous guest). */
+    hasAccount: Boolean(user && !user.is_anonymous),
+    /** Can call play APIs (signed-in or anonymous guest). */
+    canPlay: Boolean(user),
+  };
 }

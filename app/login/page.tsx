@@ -158,7 +158,7 @@ function LogInForm() {
 
   return (
     <FifaShell active="login">
-      <div className="flex min-h-[70vh] items-center justify-center py-8">
+      <div className="flex justify-center py-2">
         <Panel className="w-full max-w-md" hoverLift={false}>
           <form className="flex flex-col gap-5 p-7 md:p-8" onSubmit={onSubmit}>
             <div>
@@ -170,8 +170,8 @@ function LogInForm() {
               </h1>
               <p className="mt-2 text-sm text-[var(--fifa-sub)]">
                 {recoveryMode
-                  ? "Set a new password for your Supabase Auth account."
-                  : "Sign in with your Supabase Auth email and password."}
+                  ? "Choose a new password to finish resetting."
+                  : "Welcome back."}
               </p>
             </div>
 

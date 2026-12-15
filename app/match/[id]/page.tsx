@@ -9,6 +9,7 @@ import { useAuthUser } from "@/app/components/useAuthUser";
 import { FIFA_COLORS } from "@/app/theme/fifa";
 import { getMatch } from "@/lib/match-api";
 import type { MatchPublic } from "@/lib/match-types";
+import { ensurePlaySession } from "@/lib/supabase/ensure-play-session";
 
 export default function MatchPage() {
   const params = useParams<{ id: string }>();
@@ -23,9 +24,18 @@ export default function MatchPage() {
       return;
     }
     if (!user) {
-      setLoading(false);
-      setError("Sign in to view this match.");
-      return;
+      let cancelled = false;
+      void ensurePlaySession().catch((err: unknown) => {
+        if (!cancelled) {
+          setLoading(false);
+          setError(
+            err instanceof Error ? err.message : "Could not join as guest."
+          );
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
     }
 
     let cancelled = false;

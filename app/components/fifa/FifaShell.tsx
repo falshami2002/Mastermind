@@ -34,11 +34,14 @@ export function FifaShell({
       />
 
       <div className="relative z-10 flex min-h-screen flex-col">
-        <DockedNav active={active} />
-        <div
-          className={`mx-auto w-full max-w-[1280px] flex-1 px-6 pt-2 pb-10 ${contentClassName}`}
-        >
-          {children}
+        {/* Center the whole composition when short; scroll normally when tall. */}
+        <div className="my-auto w-full py-6 md:py-10">
+          <DockedNav active={active} />
+          <div
+            className={`mx-auto w-full max-w-[1280px] px-6 pt-4 pb-4 ${contentClassName}`}
+          >
+            {children}
+          </div>
         </div>
       </div>
     </div>

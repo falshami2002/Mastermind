@@ -21,6 +21,8 @@ App env (also set these in Netlify → Environment variables):
 
 Auth → URL configuration: Site URL + redirect allow-list must include your Netlify origin and `https://<site>/login` (password reset).
 
+**Anonymous sign-ins:** turn on under Authentication → Providers (or Settings) so guests can play without email. Local CLI has `enable_anonymous_sign_ins: true` in `config.jsonc`.
+
 ## Local CLI
 
 ```bash

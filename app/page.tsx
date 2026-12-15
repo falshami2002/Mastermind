@@ -66,7 +66,7 @@ function KickOffCard({
           ) : null}
           {status === "guest" ? (
             <p className="mt-1 text-sm" style={{ color: FIFA_COLORS.sub }}>
-              Sign in to keep W/L and form across devices.
+              Sign in to keep your form.
             </p>
           ) : null}
           <p className="mt-4 text-[11px] tracking-[0.14em] text-[var(--fifa-gold-1)] uppercase">
@@ -154,17 +154,16 @@ function CatalogueCard() {
 }
 
 export default function HomePage() {
-  const { user, loading } = useAuthUser();
+  const { loading, hasAccount } = useAuthUser();
   const [stats, setStats] = useState<PlayerStats>(defaultPlayerStats());
   const [statsStatus, setStatsStatus] = useState<KickOffStatus>("loading");
-  const signedIn = Boolean(user);
 
   useEffect(() => {
     if (loading) {
       setStatsStatus("loading");
       return;
     }
-    if (!signedIn) {
+    if (!hasAccount) {
       setStats(defaultPlayerStats());
       setStatsStatus("guest");
       return;
@@ -189,7 +188,7 @@ export default function HomePage() {
     return () => {
       cancelled = true;
     };
-  }, [signedIn, loading]);
+  }, [hasAccount, loading]);
 
   const featured = GAME_MODES.slice(0, 2);
 
