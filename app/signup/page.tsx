@@ -47,11 +47,17 @@ function SignUpForm() {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaResetKey, setCaptchaResetKey] = useState(0);
   const needsCaptcha = isHcaptchaConfigured();
 
   const nextRaw = searchParams.get("next") ?? "/dashboard";
   const next = isSafeRelativePath(nextRaw) ? nextRaw : "/dashboard";
   const loginHref = `/login?next=${encodeURIComponent(next)}`;
+
+  function invalidateCaptcha() {
+    setCaptchaToken(null);
+    setCaptchaResetKey((key) => key + 1);
+  }
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -83,6 +89,8 @@ function SignUpForm() {
     setBusy(true);
     try {
       const supabase = createBrowserSupabaseClient();
+      const token = captchaToken;
+      invalidateCaptcha();
       const { data, error: signUpError } = await supabase.auth.signUp({
         email: email.trim(),
         password,
@@ -91,7 +99,7 @@ function SignUpForm() {
             display_name: displayName,
             username: displayName,
           },
-          captchaToken: captchaToken ?? undefined,
+          captchaToken: token ?? undefined,
         },
       });
       if (signUpError) {
@@ -109,7 +117,7 @@ function SignUpForm() {
       // Email confirmation may be required depending on project settings.
       setInfo("Account created. Check your email to confirm, then sign in.");
     } catch (err) {
-      setCaptchaToken(null);
+      invalidateCaptcha();
       setError(err instanceof Error ? err.message : "Could not sign up.");
     } finally {
       setBusy(false);
@@ -187,8 +195,9 @@ function SignUpForm() {
 
             {needsCaptcha ? (
               <HCaptchaBox
-                onExpire={() => setCaptchaToken(null)}
+                onExpire={invalidateCaptcha}
                 onVerify={setCaptchaToken}
+                resetKey={captchaResetKey}
               />
             ) : null}
 

@@ -48,10 +48,16 @@ function LogInForm() {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaResetKey, setCaptchaResetKey] = useState(0);
   const needsCaptcha = isHcaptchaConfigured();
 
   const nextRaw = searchParams.get("next") ?? "/dashboard";
   const next = isSafeRelativePath(nextRaw) ? nextRaw : "/dashboard";
+
+  function invalidateCaptcha() {
+    setCaptchaToken(null);
+    setCaptchaResetKey((key) => key + 1);
+  }
 
   useEffect(() => {
     if (!isSupabaseConfigured()) {
@@ -113,11 +119,13 @@ function LogInForm() {
         return;
       }
 
+      const token = captchaToken;
+      invalidateCaptcha();
       const { data, error: signInError } =
         await supabase.auth.signInWithPassword({
           email: email.trim(),
           password,
-          options: captchaToken ? { captchaToken } : undefined,
+          options: token ? { captchaToken: token } : undefined,
         });
       if (signInError) {
         throw signInError;
@@ -128,7 +136,7 @@ function LogInForm() {
       router.refresh();
       router.push(next);
     } catch (err) {
-      setCaptchaToken(null);
+      invalidateCaptcha();
       setError(err instanceof Error ? err.message : "Could not sign in.");
     } finally {
       setBusy(false);
@@ -155,11 +163,13 @@ function LogInForm() {
     try {
       const supabase = createBrowserSupabaseClient();
       const redirectTo = `${window.location.origin}/login`;
+      const token = captchaToken;
+      invalidateCaptcha();
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(
         email.trim(),
         {
           redirectTo,
-          captchaToken: captchaToken ?? undefined,
+          captchaToken: token ?? undefined,
         }
       );
       if (resetError) {
@@ -167,7 +177,7 @@ function LogInForm() {
       }
       setInfo("Check your email for a password reset link.");
     } catch (err) {
-      setCaptchaToken(null);
+      invalidateCaptcha();
       setError(
         err instanceof Error ? err.message : "Could not send reset email."
       );
@@ -262,8 +272,9 @@ function LogInForm() {
 
             {needsCaptcha && !recoveryMode ? (
               <HCaptchaBox
-                onExpire={() => setCaptchaToken(null)}
+                onExpire={invalidateCaptcha}
                 onVerify={setCaptchaToken}
+                resetKey={captchaResetKey}
               />
             ) : null}
 

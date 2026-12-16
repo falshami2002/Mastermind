@@ -102,6 +102,7 @@ function DashboardContent() {
   const [guestBootError, setGuestBootError] = useState<string | null>(null);
   const [awaitingGuestCaptcha, setAwaitingGuestCaptcha] = useState(false);
   const [guestCaptchaBusy, setGuestCaptchaBusy] = useState(false);
+  const [guestCaptchaResetKey, setGuestCaptchaResetKey] = useState(0);
 
   const setPlayPath = useCallback(
     (next: PlayPath) => {
@@ -564,6 +565,8 @@ function DashboardContent() {
   async function onGuestCaptchaVerify(token: string) {
     setGuestCaptchaBusy(true);
     setGuestBootError(null);
+    // Token is single-use; remount so a failure can get a fresh challenge.
+    setGuestCaptchaResetKey((key) => key + 1);
     try {
       await ensurePlaySession(token);
       setAwaitingGuestCaptcha(false);
@@ -1027,6 +1030,7 @@ function DashboardContent() {
                 </p>
                 <HCaptchaBox
                   onVerify={(token) => void onGuestCaptchaVerify(token)}
+                  resetKey={guestCaptchaResetKey}
                 />
               </div>
             ) : null}

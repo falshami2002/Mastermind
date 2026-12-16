@@ -22,6 +22,7 @@ export default function MatchPage() {
   const [loading, setLoading] = useState(true);
   const [awaitingCaptcha, setAwaitingCaptcha] = useState(false);
   const [captchaBusy, setCaptchaBusy] = useState(false);
+  const [captchaResetKey, setCaptchaResetKey] = useState(0);
 
   useEffect(() => {
     if (authLoading || !matchId) {
@@ -86,6 +87,8 @@ export default function MatchPage() {
   async function onCaptchaVerify(token: string) {
     setCaptchaBusy(true);
     setError(null);
+    // Token is single-use; remount so a failure can get a fresh challenge.
+    setCaptchaResetKey((key) => key + 1);
     try {
       await ensurePlaySession(token);
       setAwaitingCaptcha(false);
@@ -123,7 +126,10 @@ export default function MatchPage() {
               ? "Starting guest session…"
               : "Complete the check to view this match."}
           </p>
-          <HCaptchaBox onVerify={(token) => void onCaptchaVerify(token)} />
+          <HCaptchaBox
+            onVerify={(token) => void onCaptchaVerify(token)}
+            resetKey={captchaResetKey}
+          />
         </div>
       ) : null}
 

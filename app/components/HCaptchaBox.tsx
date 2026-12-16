@@ -8,12 +8,15 @@ type HCaptchaBoxProps = {
   onVerify: (token: string) => void;
   onExpire?: () => void;
   className?: string;
+  /** Bump after a token is spent so the widget can issue a fresh one. */
+  resetKey?: number | string;
 };
 
 export function HCaptchaBox({
   onVerify,
   onExpire,
   className,
+  resetKey = 0,
 }: HCaptchaBoxProps) {
   const ref = useRef<HCaptcha>(null);
   const siteKey = getHcaptchaSiteKey();
@@ -21,6 +24,7 @@ export function HCaptchaBox({
   return (
     <div className={className ?? "flex justify-center"}>
       <HCaptcha
+        key={resetKey}
         onExpire={() => {
           const captcha = ref.current;
           if (captcha) {
