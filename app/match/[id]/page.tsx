@@ -90,13 +90,15 @@ export default function MatchPage() {
     setError(null);
     try {
       await ensurePlaySession(token);
-      captchaRef.current?.resetCaptcha();
       setAwaitingCaptcha(false);
     } catch (err: unknown) {
-      captchaRef.current?.resetCaptcha();
       setError(err instanceof Error ? err.message : "Could not join as guest.");
       setAwaitingCaptcha(true);
     } finally {
+      const captcha = captchaRef.current;
+      if (captcha) {
+        captcha.resetCaptcha();
+      }
       setCaptchaBusy(false);
     }
   }

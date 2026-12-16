@@ -58,7 +58,10 @@ function LogInForm() {
   // Supabase docs: reset after each Auth call — tokens are one-time use.
   function resetCaptcha() {
     setCaptchaToken(null);
-    captchaRef.current?.resetCaptcha();
+    const captcha = captchaRef.current;
+    if (captcha) {
+      captcha.resetCaptcha();
+    }
   }
 
   useEffect(() => {

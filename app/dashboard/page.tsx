@@ -568,15 +568,17 @@ function DashboardContent() {
     setGuestBootError(null);
     try {
       await ensurePlaySession(token);
-      guestCaptchaRef.current?.resetCaptcha();
       setAwaitingGuestCaptcha(false);
     } catch (err: unknown) {
-      guestCaptchaRef.current?.resetCaptcha();
       setGuestBootError(
         err instanceof Error ? err.message : "Could not start as guest."
       );
       setAwaitingGuestCaptcha(true);
     } finally {
+      const captcha = guestCaptchaRef.current;
+      if (captcha) {
+        captcha.resetCaptcha();
+      }
       setGuestCaptchaBusy(false);
     }
   }
