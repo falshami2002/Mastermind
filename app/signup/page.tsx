@@ -1,9 +1,10 @@
 "use client";
 
+import type HCaptcha from "@hcaptcha/react-hcaptcha";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { FormEvent } from "react";
-import { Suspense, useState } from "react";
+import { Suspense, useRef, useState } from "react";
 import { FifaButton } from "@/app/components/fifa/FifaButton";
 import { FifaField } from "@/app/components/fifa/FifaField";
 import { FifaShell } from "@/app/components/fifa/FifaShell";
@@ -47,16 +48,17 @@ function SignUpForm() {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
-  const [captchaResetKey, setCaptchaResetKey] = useState(0);
+  const captchaRef = useRef<HCaptcha>(null);
   const needsCaptcha = isHcaptchaConfigured();
 
   const nextRaw = searchParams.get("next") ?? "/dashboard";
   const next = isSafeRelativePath(nextRaw) ? nextRaw : "/dashboard";
   const loginHref = `/login?next=${encodeURIComponent(next)}`;
 
-  function invalidateCaptcha() {
+  // Supabase docs: reset after each Auth call — tokens are one-time use.
+  function resetCaptcha() {
     setCaptchaToken(null);
-    setCaptchaResetKey((key) => key + 1);
+    captchaRef.current?.resetCaptcha();
   }
 
   async function onSubmit(event: FormEvent) {
@@ -89,8 +91,6 @@ function SignUpForm() {
     setBusy(true);
     try {
       const supabase = createBrowserSupabaseClient();
-      const token = captchaToken;
-      invalidateCaptcha();
       const { data, error: signUpError } = await supabase.auth.signUp({
         email: email.trim(),
         password,
@@ -99,9 +99,10 @@ function SignUpForm() {
             display_name: displayName,
             username: displayName,
           },
-          captchaToken: token ?? undefined,
+          captchaToken: captchaToken ?? undefined,
         },
       });
+      resetCaptcha();
       if (signUpError) {
         throw signUpError;
       }
@@ -117,7 +118,7 @@ function SignUpForm() {
       // Email confirmation may be required depending on project settings.
       setInfo("Account created. Check your email to confirm, then sign in.");
     } catch (err) {
-      invalidateCaptcha();
+      resetCaptcha();
       setError(err instanceof Error ? err.message : "Could not sign up.");
     } finally {
       setBusy(false);
@@ -195,9 +196,9 @@ function SignUpForm() {
 
             {needsCaptcha ? (
               <HCaptchaBox
-                onExpire={invalidateCaptcha}
+                onExpire={() => setCaptchaToken(null)}
                 onVerify={setCaptchaToken}
-                resetKey={captchaResetKey}
+                ref={captchaRef}
               />
             ) : null}
 

@@ -1,5 +1,6 @@
 "use client";
 
+import type HCaptcha from "@hcaptcha/react-hcaptcha";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { FormEvent } from "react";
@@ -102,7 +103,7 @@ function DashboardContent() {
   const [guestBootError, setGuestBootError] = useState<string | null>(null);
   const [awaitingGuestCaptcha, setAwaitingGuestCaptcha] = useState(false);
   const [guestCaptchaBusy, setGuestCaptchaBusy] = useState(false);
-  const [guestCaptchaResetKey, setGuestCaptchaResetKey] = useState(0);
+  const guestCaptchaRef = useRef<HCaptcha>(null);
 
   const setPlayPath = useCallback(
     (next: PlayPath) => {
@@ -565,12 +566,12 @@ function DashboardContent() {
   async function onGuestCaptchaVerify(token: string) {
     setGuestCaptchaBusy(true);
     setGuestBootError(null);
-    // Token is single-use; remount so a failure can get a fresh challenge.
-    setGuestCaptchaResetKey((key) => key + 1);
     try {
       await ensurePlaySession(token);
+      guestCaptchaRef.current?.resetCaptcha();
       setAwaitingGuestCaptcha(false);
     } catch (err: unknown) {
+      guestCaptchaRef.current?.resetCaptcha();
       setGuestBootError(
         err instanceof Error ? err.message : "Could not start as guest."
       );
@@ -1030,7 +1031,7 @@ function DashboardContent() {
                 </p>
                 <HCaptchaBox
                   onVerify={(token) => void onGuestCaptchaVerify(token)}
-                  resetKey={guestCaptchaResetKey}
+                  ref={guestCaptchaRef}
                 />
               </div>
             ) : null}

@@ -1,42 +1,32 @@
 "use client";
 
 import HCaptcha from "@hcaptcha/react-hcaptcha";
-import { useRef } from "react";
+import { forwardRef } from "react";
 import { getHcaptchaSiteKey } from "@/lib/supabase/hcaptcha";
 
 type HCaptchaBoxProps = {
   onVerify: (token: string) => void;
   onExpire?: () => void;
   className?: string;
-  /** Bump after a token is spent so the widget can issue a fresh one. */
-  resetKey?: number | string;
 };
 
-export function HCaptchaBox({
-  onVerify,
-  onExpire,
-  className,
-  resetKey = 0,
-}: HCaptchaBoxProps) {
-  const ref = useRef<HCaptcha>(null);
-  const siteKey = getHcaptchaSiteKey();
-
-  return (
-    <div className={className ?? "flex justify-center"}>
-      <HCaptcha
-        key={resetKey}
-        onExpire={() => {
-          const captcha = ref.current;
-          if (captcha) {
-            captcha.resetCaptcha();
-          }
-          onExpire?.();
-        }}
-        onVerify={onVerify}
-        ref={ref}
-        sitekey={siteKey}
-        theme="dark"
-      />
-    </div>
-  );
-}
+/**
+ * Thin wrapper around the official `@hcaptcha/react-hcaptcha` component
+ * (same package Supabase documents). Callers should keep a ref and run
+ * `ref.current.resetCaptcha()` after each Auth call — tokens are one-time.
+ */
+export const HCaptchaBox = forwardRef<HCaptcha, HCaptchaBoxProps>(
+  function HCaptchaBox({ onVerify, onExpire, className }, ref) {
+    return (
+      <div className={className ?? "flex justify-center"}>
+        <HCaptcha
+          onExpire={onExpire}
+          onVerify={onVerify}
+          ref={ref}
+          sitekey={getHcaptchaSiteKey()}
+          theme="dark"
+        />
+      </div>
+    );
+  }
+);

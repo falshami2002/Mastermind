@@ -1,9 +1,10 @@
 "use client";
 
+import type HCaptcha from "@hcaptcha/react-hcaptcha";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { FormEvent } from "react";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { FifaButton } from "@/app/components/fifa/FifaButton";
 import { FifaField } from "@/app/components/fifa/FifaField";
 import { FifaShell } from "@/app/components/fifa/FifaShell";
@@ -48,15 +49,16 @@ function LogInForm() {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
-  const [captchaResetKey, setCaptchaResetKey] = useState(0);
+  const captchaRef = useRef<HCaptcha>(null);
   const needsCaptcha = isHcaptchaConfigured();
 
   const nextRaw = searchParams.get("next") ?? "/dashboard";
   const next = isSafeRelativePath(nextRaw) ? nextRaw : "/dashboard";
 
-  function invalidateCaptcha() {
+  // Supabase docs: reset after each Auth call — tokens are one-time use.
+  function resetCaptcha() {
     setCaptchaToken(null);
-    setCaptchaResetKey((key) => key + 1);
+    captchaRef.current?.resetCaptcha();
   }
 
   useEffect(() => {
@@ -119,14 +121,13 @@ function LogInForm() {
         return;
       }
 
-      const token = captchaToken;
-      invalidateCaptcha();
       const { data, error: signInError } =
         await supabase.auth.signInWithPassword({
           email: email.trim(),
           password,
-          options: token ? { captchaToken: token } : undefined,
+          options: captchaToken ? { captchaToken } : undefined,
         });
+      resetCaptcha();
       if (signInError) {
         throw signInError;
       }
@@ -136,7 +137,7 @@ function LogInForm() {
       router.refresh();
       router.push(next);
     } catch (err) {
-      invalidateCaptcha();
+      resetCaptcha();
       setError(err instanceof Error ? err.message : "Could not sign in.");
     } finally {
       setBusy(false);
@@ -163,21 +164,20 @@ function LogInForm() {
     try {
       const supabase = createBrowserSupabaseClient();
       const redirectTo = `${window.location.origin}/login`;
-      const token = captchaToken;
-      invalidateCaptcha();
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(
         email.trim(),
         {
           redirectTo,
-          captchaToken: token ?? undefined,
+          captchaToken: captchaToken ?? undefined,
         }
       );
+      resetCaptcha();
       if (resetError) {
         throw resetError;
       }
       setInfo("Check your email for a password reset link.");
     } catch (err) {
-      invalidateCaptcha();
+      resetCaptcha();
       setError(
         err instanceof Error ? err.message : "Could not send reset email."
       );
@@ -272,9 +272,9 @@ function LogInForm() {
 
             {needsCaptcha && !recoveryMode ? (
               <HCaptchaBox
-                onExpire={invalidateCaptcha}
+                onExpire={() => setCaptchaToken(null)}
                 onVerify={setCaptchaToken}
-                resetKey={captchaResetKey}
+                ref={captchaRef}
               />
             ) : null}
 

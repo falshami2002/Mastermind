@@ -1,8 +1,9 @@
 "use client";
 
+import type HCaptcha from "@hcaptcha/react-hcaptcha";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FifaShell } from "@/app/components/fifa/FifaShell";
 import { HCaptchaBox } from "@/app/components/HCaptchaBox";
 import { LiveMatchBoard } from "@/app/components/match/LiveMatchBoard";
@@ -22,7 +23,7 @@ export default function MatchPage() {
   const [loading, setLoading] = useState(true);
   const [awaitingCaptcha, setAwaitingCaptcha] = useState(false);
   const [captchaBusy, setCaptchaBusy] = useState(false);
-  const [captchaResetKey, setCaptchaResetKey] = useState(0);
+  const captchaRef = useRef<HCaptcha>(null);
 
   useEffect(() => {
     if (authLoading || !matchId) {
@@ -87,12 +88,12 @@ export default function MatchPage() {
   async function onCaptchaVerify(token: string) {
     setCaptchaBusy(true);
     setError(null);
-    // Token is single-use; remount so a failure can get a fresh challenge.
-    setCaptchaResetKey((key) => key + 1);
     try {
       await ensurePlaySession(token);
+      captchaRef.current?.resetCaptcha();
       setAwaitingCaptcha(false);
     } catch (err: unknown) {
+      captchaRef.current?.resetCaptcha();
       setError(err instanceof Error ? err.message : "Could not join as guest.");
       setAwaitingCaptcha(true);
     } finally {
@@ -128,7 +129,7 @@ export default function MatchPage() {
           </p>
           <HCaptchaBox
             onVerify={(token) => void onCaptchaVerify(token)}
-            resetKey={captchaResetKey}
+            ref={captchaRef}
           />
         </div>
       ) : null}
