@@ -21,6 +21,7 @@ import {
 import {
   getHcaptchaSiteKey,
   isHcaptchaConfigured,
+  resetHcaptcha,
 } from "@/lib/supabase/hcaptcha";
 
 export default function SignUpPage() {
@@ -100,7 +101,7 @@ function SignUpForm() {
           captchaToken,
         },
       });
-      captcha.current!.resetCaptcha();
+      resetHcaptcha(captcha.current);
       setCaptchaToken(undefined);
       if (signUpError) {
         throw signUpError;
@@ -117,7 +118,7 @@ function SignUpForm() {
       // Email confirmation may be required depending on project settings.
       setInfo("Account created. Check your email to confirm, then sign in.");
     } catch (err) {
-      captcha.current!.resetCaptcha();
+      resetHcaptcha(captcha.current);
       setCaptchaToken(undefined);
       setError(err instanceof Error ? err.message : "Could not sign up.");
     } finally {
@@ -197,6 +198,9 @@ function SignUpForm() {
             {needsCaptcha ? (
               <div className="flex justify-center">
                 <HCaptcha
+                  onExpire={() => {
+                    setCaptchaToken(undefined);
+                  }}
                   onVerify={(token) => {
                     setCaptchaToken(token);
                   }}

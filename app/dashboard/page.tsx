@@ -58,6 +58,7 @@ import { ensurePlaySession } from "@/lib/supabase/ensure-play-session";
 import {
   getHcaptchaSiteKey,
   isCaptchaRequiredError,
+  resetHcaptcha,
 } from "@/lib/supabase/hcaptcha";
 import type { LobbyWithPlayers } from "@/lib/supabase/types";
 
@@ -540,6 +541,7 @@ function DashboardContent() {
     if (authLoading || user) {
       setGuestBootError(null);
       setAwaitingGuestCaptcha(false);
+      setGuestCaptchaToken(undefined);
       return;
     }
     let cancelled = false;
@@ -572,24 +574,25 @@ function DashboardContent() {
     if (!(awaitingGuestCaptcha && guestCaptchaToken)) {
       return;
     }
+    // Consume the token immediately so a cancelled effect cannot reuse it.
+    const token = guestCaptchaToken;
+    setGuestCaptchaToken(undefined);
     let cancelled = false;
     setGuestCaptchaBusy(true);
     setGuestBootError(null);
-    void ensurePlaySession(guestCaptchaToken)
+    void ensurePlaySession(token)
       .then(() => {
         if (cancelled) {
           return;
         }
-        guestCaptcha.current!.resetCaptcha();
-        setGuestCaptchaToken(undefined);
+        resetHcaptcha(guestCaptcha.current);
         setAwaitingGuestCaptcha(false);
       })
       .catch((err: unknown) => {
         if (cancelled) {
           return;
         }
-        guestCaptcha.current!.resetCaptcha();
-        setGuestCaptchaToken(undefined);
+        resetHcaptcha(guestCaptcha.current);
         setGuestBootError(
           err instanceof Error ? err.message : "Could not start as guest."
         );
@@ -1055,6 +1058,9 @@ function DashboardContent() {
                 </p>
                 <div className="flex justify-center">
                   <HCaptcha
+                    onExpire={() => {
+                      setGuestCaptchaToken(undefined);
+                    }}
                     onVerify={(token) => {
                       setGuestCaptchaToken(token);
                     }}

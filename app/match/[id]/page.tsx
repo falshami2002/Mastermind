@@ -14,6 +14,7 @@ import { ensurePlaySession } from "@/lib/supabase/ensure-play-session";
 import {
   getHcaptchaSiteKey,
   isCaptchaRequiredError,
+  resetHcaptcha,
 } from "@/lib/supabase/hcaptcha";
 
 export default function MatchPage() {
@@ -40,6 +41,7 @@ export default function MatchPage() {
         .then(() => {
           if (!cancelled) {
             setAwaitingCaptcha(false);
+            setCaptchaToken(undefined);
             setError(null);
           }
         })
@@ -94,24 +96,25 @@ export default function MatchPage() {
     if (!(awaitingCaptcha && captchaToken)) {
       return;
     }
+    // Consume the token immediately so a cancelled effect cannot reuse it.
+    const token = captchaToken;
+    setCaptchaToken(undefined);
     let cancelled = false;
     setCaptchaBusy(true);
     setError(null);
-    void ensurePlaySession(captchaToken)
+    void ensurePlaySession(token)
       .then(() => {
         if (cancelled) {
           return;
         }
-        captcha.current!.resetCaptcha();
-        setCaptchaToken(undefined);
+        resetHcaptcha(captcha.current);
         setAwaitingCaptcha(false);
       })
       .catch((err: unknown) => {
         if (cancelled) {
           return;
         }
-        captcha.current!.resetCaptcha();
-        setCaptchaToken(undefined);
+        resetHcaptcha(captcha.current);
         setError(
           err instanceof Error ? err.message : "Could not join as guest."
         );
@@ -155,6 +158,9 @@ export default function MatchPage() {
           </p>
           <div className="flex justify-center">
             <HCaptcha
+              onExpire={() => {
+                setCaptchaToken(undefined);
+              }}
               onVerify={(token) => {
                 setCaptchaToken(token);
               }}

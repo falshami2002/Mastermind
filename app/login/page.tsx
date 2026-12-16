@@ -21,6 +21,7 @@ import {
 import {
   getHcaptchaSiteKey,
   isHcaptchaConfigured,
+  resetHcaptcha,
 } from "@/lib/supabase/hcaptcha";
 
 export default function LogInPage() {
@@ -125,7 +126,7 @@ function LogInForm() {
           password,
           options: { captchaToken },
         });
-      captcha.current!.resetCaptcha();
+      resetHcaptcha(captcha.current);
       setCaptchaToken(undefined);
       if (signInError) {
         throw signInError;
@@ -136,7 +137,7 @@ function LogInForm() {
       router.refresh();
       router.push(next);
     } catch (err) {
-      captcha.current!.resetCaptcha();
+      resetHcaptcha(captcha.current);
       setCaptchaToken(undefined);
       setError(err instanceof Error ? err.message : "Could not sign in.");
     } finally {
@@ -171,14 +172,14 @@ function LogInForm() {
           captchaToken,
         }
       );
-      captcha.current!.resetCaptcha();
+      resetHcaptcha(captcha.current);
       setCaptchaToken(undefined);
       if (resetError) {
         throw resetError;
       }
       setInfo("Check your email for a password reset link.");
     } catch (err) {
-      captcha.current!.resetCaptcha();
+      resetHcaptcha(captcha.current);
       setCaptchaToken(undefined);
       setError(
         err instanceof Error ? err.message : "Could not send reset email."
@@ -275,6 +276,9 @@ function LogInForm() {
             {needsCaptcha && !recoveryMode ? (
               <div className="flex justify-center">
                 <HCaptcha
+                  onExpire={() => {
+                    setCaptchaToken(undefined);
+                  }}
                   onVerify={(token) => {
                     setCaptchaToken(token);
                   }}
