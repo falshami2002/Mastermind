@@ -106,8 +106,6 @@ function DashboardContent() {
   const [guestBootError, setGuestBootError] = useState<string | null>(null);
   const [awaitingGuestCaptcha, setAwaitingGuestCaptcha] = useState(false);
   const [guestCaptchaBusy, setGuestCaptchaBusy] = useState(false);
-  // Same hCaptcha pattern as Supabase Auth docs (token + ref.resetCaptcha).
-  const [guestCaptchaToken, setGuestCaptchaToken] = useState<string>();
   const guestCaptcha = useRef<HCaptcha>(null);
   const hcaptchaSiteKey = getHcaptchaSiteKey();
 
@@ -541,7 +539,6 @@ function DashboardContent() {
     if (authLoading || user) {
       setGuestBootError(null);
       setAwaitingGuestCaptcha(false);
-      setGuestCaptchaToken(undefined);
       return;
     }
     let cancelled = false;
@@ -570,43 +567,24 @@ function DashboardContent() {
     };
   }, [authLoading, user]);
 
-  useEffect(() => {
-    if (!(awaitingGuestCaptcha && guestCaptchaToken)) {
-      return;
-    }
-    // Consume the token immediately so a cancelled effect cannot reuse it.
-    const token = guestCaptchaToken;
-    setGuestCaptchaToken(undefined);
-    let cancelled = false;
+  // Guest has no form submit — run Auth from onVerify, then resetCaptcha (docs).
+  async function onGuestCaptchaVerify(captchaToken: string) {
     setGuestCaptchaBusy(true);
     setGuestBootError(null);
-    void ensurePlaySession(token)
-      .then(() => {
-        if (cancelled) {
-          return;
-        }
-        resetHcaptcha(guestCaptcha.current);
-        setAwaitingGuestCaptcha(false);
-      })
-      .catch((err: unknown) => {
-        if (cancelled) {
-          return;
-        }
-        resetHcaptcha(guestCaptcha.current);
-        setGuestBootError(
-          err instanceof Error ? err.message : "Could not start as guest."
-        );
-        setAwaitingGuestCaptcha(true);
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setGuestCaptchaBusy(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [awaitingGuestCaptcha, guestCaptchaToken]);
+    try {
+      await ensurePlaySession(captchaToken);
+      resetHcaptcha(guestCaptcha.current);
+      setAwaitingGuestCaptcha(false);
+    } catch (err: unknown) {
+      resetHcaptcha(guestCaptcha.current);
+      setGuestBootError(
+        err instanceof Error ? err.message : "Could not start as guest."
+      );
+      setAwaitingGuestCaptcha(true);
+    } finally {
+      setGuestCaptchaBusy(false);
+    }
+  }
 
   async function onCreate(event: FormEvent) {
     event.preventDefault();
@@ -1058,11 +1036,8 @@ function DashboardContent() {
                 </p>
                 <div className="flex justify-center">
                   <HCaptcha
-                    onExpire={() => {
-                      setGuestCaptchaToken(undefined);
-                    }}
                     onVerify={(token) => {
-                      setGuestCaptchaToken(token);
+                      void onGuestCaptchaVerify(token);
                     }}
                     ref={guestCaptcha}
                     sitekey={hcaptchaSiteKey}

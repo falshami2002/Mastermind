@@ -26,8 +26,6 @@ export default function MatchPage() {
   const [loading, setLoading] = useState(true);
   const [awaitingCaptcha, setAwaitingCaptcha] = useState(false);
   const [captchaBusy, setCaptchaBusy] = useState(false);
-  // Same pattern as https://supabase.com/docs/guides/auth/auth-captcha
-  const [captchaToken, setCaptchaToken] = useState<string>();
   const captcha = useRef<HCaptcha>(null);
   const hcaptchaSiteKey = getHcaptchaSiteKey();
 
@@ -41,7 +39,6 @@ export default function MatchPage() {
         .then(() => {
           if (!cancelled) {
             setAwaitingCaptcha(false);
-            setCaptchaToken(undefined);
             setError(null);
           }
         })
@@ -92,43 +89,22 @@ export default function MatchPage() {
     };
   }, [authLoading, matchId, user]);
 
-  useEffect(() => {
-    if (!(awaitingCaptcha && captchaToken)) {
-      return;
-    }
-    // Consume the token immediately so a cancelled effect cannot reuse it.
-    const token = captchaToken;
-    setCaptchaToken(undefined);
-    let cancelled = false;
+  // Guest has no form submit — run Auth from onVerify, then resetCaptcha (docs).
+  async function onCaptchaVerify(captchaToken: string) {
     setCaptchaBusy(true);
     setError(null);
-    void ensurePlaySession(token)
-      .then(() => {
-        if (cancelled) {
-          return;
-        }
-        resetHcaptcha(captcha.current);
-        setAwaitingCaptcha(false);
-      })
-      .catch((err: unknown) => {
-        if (cancelled) {
-          return;
-        }
-        resetHcaptcha(captcha.current);
-        setError(
-          err instanceof Error ? err.message : "Could not join as guest."
-        );
-        setAwaitingCaptcha(true);
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setCaptchaBusy(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [awaitingCaptcha, captchaToken]);
+    try {
+      await ensurePlaySession(captchaToken);
+      resetHcaptcha(captcha.current);
+      setAwaitingCaptcha(false);
+    } catch (err: unknown) {
+      resetHcaptcha(captcha.current);
+      setError(err instanceof Error ? err.message : "Could not join as guest.");
+      setAwaitingCaptcha(true);
+    } finally {
+      setCaptchaBusy(false);
+    }
+  }
 
   return (
     <FifaShell active="play">
@@ -158,11 +134,8 @@ export default function MatchPage() {
           </p>
           <div className="flex justify-center">
             <HCaptcha
-              onExpire={() => {
-                setCaptchaToken(undefined);
-              }}
               onVerify={(token) => {
-                setCaptchaToken(token);
+                void onCaptchaVerify(token);
               }}
               ref={captcha}
               sitekey={hcaptchaSiteKey}
