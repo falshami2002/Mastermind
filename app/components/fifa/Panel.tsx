@@ -30,9 +30,12 @@ export function Panel({
     >
       {hoverLift ? (
         <div
+          aria-hidden
           className="pointer-events-none absolute inset-0 z-0 opacity-0 transition-opacity duration-200 group-hover:opacity-100"
           style={{
-            background: `linear-gradient(135deg, ${FIFA_COLORS.gold1}, ${FIFA_COLORS.gold2})`,
+            // Soft gold tint — full opaque wash made gold labels disappear.
+            background: `linear-gradient(135deg, ${FIFA_COLORS.gold1}24, ${FIFA_COLORS.gold2}18)`,
+            boxShadow: `inset 0 0 0 1px ${FIFA_COLORS.gold1}55`,
           }}
         />
       ) : null}

@@ -43,7 +43,7 @@ function NavLink({
             ? `linear-gradient(90deg, rgba(246,201,69,0) 0%, rgba(246,201,69,0.7) 20%, ${FIFA_COLORS.gold1} 40%, ${FIFA_COLORS.gold2} 60%, rgba(246,201,69,0.7) 80%, rgba(246,201,69,0) 100%)`
             : `linear-gradient(90deg, transparent, ${FIFA_COLORS.gold1}, transparent)`,
           boxShadow: isActive
-            ? "0 0 8px rgba(246,201,69,1), 0 0 16px rgba(255,159,26,0.95), 0 0 24px rgba(246,201,69,0.8)"
+            ? "0 0 6px rgba(246,201,69,0.55), 0 0 12px rgba(255,159,26,0.35)"
             : "none",
         }}
       />
@@ -53,7 +53,7 @@ function NavLink({
 
 export function DockedNav({ active = "home" }: DockedNavProps) {
   const router = useRouter();
-  const { user, loading, displayName } = useAuthUser();
+  const { user, loading, displayName, hasAccount, isAnonymous } = useAuthUser();
   const [signingOut, setSigningOut] = useState(false);
 
   const primaryTabs = FIFA_NAV.filter(
@@ -66,6 +66,7 @@ export function DockedNav({ active = "home" }: DockedNavProps) {
   const guestTabs = FIFA_NAV.filter(
     (tab) => tab.id === "login" || tab.id === "signup"
   );
+  const showAccountLinks = !(loading || hasAccount);
 
   async function onSignOut() {
     if (!isSupabaseConfigured() || signingOut) {
@@ -82,7 +83,7 @@ export function DockedNav({ active = "home" }: DockedNavProps) {
   }
 
   return (
-    <div className="w-full pt-4">
+    <div className="w-full">
       <div className="mx-auto w-full max-w-[1280px] px-6">
         <nav
           aria-label="Primary"
@@ -100,10 +101,10 @@ export function DockedNav({ active = "home" }: DockedNavProps) {
           ))}
 
           <div className="ml-auto flex shrink-0 items-center gap-6 md:gap-8">
-            {!loading && user ? (
+            {!loading && hasAccount ? (
               <>
                 <span className="max-w-[10rem] truncate text-[11px] tracking-[0.12em] text-white/55 uppercase md:max-w-[14rem]">
-                  {displayName || user.email}
+                  {displayName || user?.email}
                 </span>
                 <button
                   className="pb-1 text-[13px] font-semibold tracking-[0.14em] text-white/80 uppercase transition-colors hover:text-[var(--fifa-gold-1)] disabled:opacity-50"
@@ -116,16 +117,22 @@ export function DockedNav({ active = "home" }: DockedNavProps) {
               </>
             ) : null}
 
-            {loading || user
-              ? null
-              : guestTabs.map((tab) => (
+            {!loading && isAnonymous ? (
+              <span className="hidden text-[11px] tracking-[0.12em] text-white/45 uppercase sm:inline">
+                Guest
+              </span>
+            ) : null}
+
+            {showAccountLinks
+              ? guestTabs.map((tab) => (
                   <NavLink
                     href={tab.href}
                     isActive={tab.id === active}
                     key={tab.id}
                     label={tab.label}
                   />
-                ))}
+                ))
+              : null}
           </div>
         </nav>
       </div>

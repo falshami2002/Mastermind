@@ -12,18 +12,17 @@ import { defaultPlayerStats, formString, winRate } from "@/lib/player-stats";
 import { fetchMyProfileStats, ProfileApiError } from "@/lib/profile-api";
 
 export default function ProfilePage() {
-  const { user, loading, displayName: authName } = useAuthUser();
+  const { user, loading, displayName: authName, hasAccount } = useAuthUser();
   const [stats, setStats] = useState<PlayerStats>(defaultPlayerStats());
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const signedIn = Boolean(user);
 
   useEffect(() => {
     if (loading) {
       return;
     }
     let cancelled = false;
-    if (!signedIn) {
+    if (!hasAccount) {
       setStats(defaultPlayerStats());
       setError(null);
       setReady(true);
@@ -59,7 +58,7 @@ export default function ProfilePage() {
     return () => {
       cancelled = true;
     };
-  }, [signedIn, loading, authName]);
+  }, [hasAccount, loading, authName]);
 
   const modeRows = useMemo(
     () =>
@@ -71,7 +70,7 @@ export default function ProfilePage() {
   );
 
   const shownName =
-    (ready ? stats.displayName : authName) || (signedIn ? "PLAYER" : "GUEST");
+    (ready ? stats.displayName : authName) || (hasAccount ? "PLAYER" : "GUEST");
 
   return (
     <FifaShell active="profile">
@@ -86,8 +85,7 @@ export default function ProfilePage() {
           className="mt-2 max-w-2xl text-sm"
           style={{ color: FIFA_COLORS.sub }}
         >
-          Wins, losses, and form save to your account when you finish a match
-          signed in. Guests can still play; they just will not keep a record.
+          Your form and mode splits after finished matches.
         </p>
       </header>
 
@@ -103,7 +101,7 @@ export default function ProfilePage() {
             <div className="absolute inset-0 bg-gradient-to-t from-[#0F1319] via-[#0F1319]/70 to-transparent" />
             <div className="relative z-10 flex h-full flex-col justify-end p-6 md:p-8">
               <p className="text-[11px] tracking-[0.18em] text-white/55 uppercase">
-                {accountLabel(loading, signedIn)}
+                {accountLabel(loading, hasAccount)}
               </p>
               <h2 className="fifa-display mt-1 text-4xl text-white">
                 {shownName}
@@ -115,7 +113,7 @@ export default function ProfilePage() {
                   className="mt-2 text-sm text-[var(--fifa-gold-1)] hover:underline"
                   href="/login?next=/profile"
                 >
-                  Sign in to keep W/L and form
+                  Sign in to keep form
                 </Link>
               )}
             </div>
@@ -123,7 +121,7 @@ export default function ProfilePage() {
         </Panel>
 
         <Panel className="col-span-12 md:col-span-7" hoverLift={false}>
-          {signedIn || loading ? (
+          {hasAccount || loading ? (
             <>
               <div className="grid grid-cols-2 gap-4 p-6 md:grid-cols-4 md:p-8">
                 <StatBlock label="Level" value={String(stats.level)} />
@@ -166,8 +164,7 @@ export default function ProfilePage() {
           ) : (
             <div className="p-6 md:p-8">
               <p className="text-sm" style={{ color: FIFA_COLORS.sub }}>
-                No account stats yet. Sign in before you play so finished
-                matches count toward form and mode splits.
+                No form yet — sign in to keep wins and losses.
               </p>
               <Link
                 className="mt-4 inline-flex text-sm font-semibold tracking-[0.08em] text-[var(--fifa-gold-1)] uppercase hover:underline"
@@ -185,9 +182,9 @@ export default function ProfilePage() {
               BY MODE
             </h3>
             <p className="mt-1 text-sm" style={{ color: FIFA_COLORS.sub }}>
-              {signedIn
-                ? "Splits update when a signed-in match finishes (or is forfeited on leave)."
-                : "Mode records appear after you sign in and finish matches."}
+              {hasAccount
+                ? "Updates when a match finishes."
+                : "Sign in to track modes."}
             </p>
             <div className="mt-5 overflow-x-auto">
               <table className="w-full min-w-[520px] text-left text-sm">
@@ -228,11 +225,11 @@ export default function ProfilePage() {
   );
 }
 
-function accountLabel(loading: boolean, signedIn: boolean): string {
+function accountLabel(loading: boolean, hasAccount: boolean): string {
   if (loading) {
-    return "Checking account…";
+    return "Checking…";
   }
-  if (signedIn) {
+  if (hasAccount) {
     return "Signed in";
   }
   return "Guest";

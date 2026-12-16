@@ -2,6 +2,7 @@
 
 import type { User } from "@supabase/supabase-js";
 import { useEffect, useState } from "react";
+import { onAuthLocalSync } from "@/lib/supabase/auth-local-sync";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { displayNameFromUser } from "@/lib/supabase/display-name";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
@@ -20,12 +21,19 @@ export function useAuthUser() {
     let cancelled = false;
     const supabase = createBrowserSupabaseClient();
 
-    void supabase.auth.getUser().then(({ data }) => {
-      if (!cancelled) {
-        setUser(data.user);
+    const hydrateFromLocalSession = () => {
+      void supabase.auth.getSession().then(({ data }) => {
+        if (cancelled) {
+          return;
+        }
+        setUser(data.session?.user ?? null);
         setLoading(false);
-      }
-    });
+      });
+    };
+
+    // Hydrate from local session first so a flaky getUser() cannot clear a
+    // valid login or leave the UI stuck waiting for an auth event.
+    hydrateFromLocalSession();
 
     const {
       data: { subscription },
@@ -36,11 +44,26 @@ export function useAuthUser() {
       }
     });
 
+    // ensurePlaySession may find a local session without an Auth event.
+    const unsubscribeLocal = onAuthLocalSync(hydrateFromLocalSession);
+
     return () => {
       cancelled = true;
       subscription.unsubscribe();
+      unsubscribeLocal();
     };
   }, []);
 
-  return { user, loading, displayName: displayNameFromUser(user) };
+  const isAnonymous = Boolean(user?.is_anonymous);
+
+  return {
+    user,
+    loading,
+    displayName: displayNameFromUser(user),
+    isAnonymous,
+    /** Permanent account (not anonymous guest). */
+    hasAccount: Boolean(user && !user.is_anonymous),
+    /** Can call play APIs (signed-in or anonymous guest). */
+    canPlay: Boolean(user),
+  };
 }

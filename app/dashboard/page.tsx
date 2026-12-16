@@ -53,6 +53,7 @@ import {
   updatePlayerSession,
 } from "@/lib/player-session";
 import { seedDisplayNameIfEmpty } from "@/lib/player-session-seed";
+import { ensurePlaySession } from "@/lib/supabase/ensure-play-session";
 import type { LobbyWithPlayers } from "@/lib/supabase/types";
 
 type PlayPath = "find" | "friend";
@@ -94,15 +95,9 @@ function DashboardContent() {
     user,
     loading: authLoading,
     displayName: authDisplayName,
+    canPlay,
   } = useAuthUser();
-  const signedIn = Boolean(user);
-
-  const authNext = useMemo(() => {
-    const query = searchParams.toString();
-    return query ? `${pathname}?${query}` : pathname;
-  }, [pathname, searchParams]);
-  const loginHref = `/login?next=${encodeURIComponent(authNext)}`;
-  const signupHref = `/signup?next=${encodeURIComponent(authNext)}`;
+  const [guestBootError, setGuestBootError] = useState<string | null>(null);
 
   const setPlayPath = useCallback(
     (next: PlayPath) => {
@@ -348,7 +343,7 @@ function DashboardContent() {
   const lobbyStatusForMatch = shownLobby?.status ?? null;
 
   useEffect(() => {
-    if (!(signedIn && lobbyIdForMatch)) {
+    if (!(canPlay && lobbyIdForMatch)) {
       setActiveMatchId(null);
       return;
     }
@@ -372,10 +367,10 @@ function DashboardContent() {
     return () => {
       cancelled = true;
     };
-  }, [lobbyIdForMatch, lobbyStatusForMatch, signedIn]);
+  }, [lobbyIdForMatch, lobbyStatusForMatch, canPlay]);
 
   const refreshMatchmakingStatus = useCallback(async () => {
-    if (!(signedIn && queueWaiting && !activeLobby)) {
+    if (!(canPlay && queueWaiting && !activeLobby)) {
       return;
     }
     const generation = queueStatusGenerationRef.current;
@@ -417,11 +412,11 @@ function DashboardContent() {
     } catch {
       /* keep waiting; Realtime / fallback will retry */
     }
-  }, [activeLobby, displayName, queueWaiting, signedIn, user?.id]);
+  }, [activeLobby, displayName, queueWaiting, canPlay, user?.id]);
 
   useMatchmakingRealtime({
     userId: user?.id ?? null,
-    enabled: Boolean(signedIn && queueWaiting && !activeLobby),
+    enabled: Boolean(canPlay && queueWaiting && !activeLobby),
     onRefresh: refreshMatchmakingStatus,
   });
 
@@ -523,14 +518,33 @@ function DashboardContent() {
   // Saved membership without a live lobby (failed restore) — block create/join
   // until the player retries or leaves so the old seat is not orphaned.
   const pendingMembership = Boolean(
-    signedIn && session?.lobby && !activeLobby && !restoring
+    canPlay && session?.lobby && !activeLobby && !restoring
   );
-  const hasMembership = Boolean(signedIn && (activeLobby || session?.lobby));
-  const showSignInGate = !(authLoading || signedIn);
+  const hasMembership = Boolean(canPlay && (activeLobby || session?.lobby));
+
+  // Guests play via anonymous Auth (no email). Enable Anonymous sign-ins in Supabase.
+  // ensurePlaySession re-applies any local session so useAuthUser gets an event.
+  useEffect(() => {
+    if (authLoading || user) {
+      setGuestBootError(null);
+      return;
+    }
+    let cancelled = false;
+    void ensurePlaySession().catch((err: unknown) => {
+      if (!cancelled) {
+        setGuestBootError(
+          err instanceof Error ? err.message : "Could not start as guest."
+        );
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [authLoading, user]);
 
   async function onCreate(event: FormEvent) {
     event.preventDefault();
-    if (!(session && signedIn) || hasMembership) {
+    if (!(session && canPlay) || hasMembership) {
       return;
     }
     setBusy(true);
@@ -563,7 +577,7 @@ function DashboardContent() {
 
   async function onJoin(event: FormEvent) {
     event.preventDefault();
-    if (!(session && signedIn) || hasMembership) {
+    if (!(session && canPlay) || hasMembership) {
       return;
     }
     setBusy(true);
@@ -594,7 +608,7 @@ function DashboardContent() {
 
   async function onLeave() {
     const lobbyId = activeLobby?.id ?? session?.lobby?.id;
-    if (!(session && signedIn)) {
+    if (!(session && canPlay)) {
       setFormError("Sign in to leave this lobby.");
       return;
     }
@@ -673,7 +687,7 @@ function DashboardContent() {
   }
 
   async function onFindMatch() {
-    if (!(session && signedIn) || hasMembership || busy) {
+    if (!(session && canPlay) || hasMembership || busy) {
       return;
     }
     // Invalidate in-flight waiting:false from a prior cancel / DELETE wake.
@@ -699,7 +713,7 @@ function DashboardContent() {
   }
 
   async function onCancelQueue() {
-    if (!signedIn || busy) {
+    if (!canPlay || busy) {
       return;
     }
     setBusy(true);
@@ -735,7 +749,7 @@ function DashboardContent() {
   }
 
   async function onCastVote() {
-    if (!(shownLobby && session && you && signedIn)) {
+    if (!(shownLobby && session && you && canPlay)) {
       return;
     }
     setBusy(true);
@@ -753,7 +767,7 @@ function DashboardContent() {
   }
 
   async function onSavePlaylist() {
-    if (!(shownLobby && session && you && signedIn)) {
+    if (!(shownLobby && session && you && canPlay)) {
       return;
     }
     if (playlistDraft.length < 1) {
@@ -831,9 +845,7 @@ function DashboardContent() {
           HEAD TO HEAD
         </h1>
         <p className="mt-2 max-w-xl text-sm text-[var(--fifa-sub)]">
-          Find a match in the shared queue, or invite a friend and pick any
-          modes for your series. Queue games: each of you votes one mode. A
-          points tie goes to sudden-death Buzzer until someone scores.
+          Find a match or invite a friend.
         </p>
         <p className="mt-3 text-xs tracking-[0.14em] uppercase">
           <Link
@@ -860,7 +872,7 @@ function DashboardContent() {
                 PLAYER
               </h2>
               <p className="mt-1 text-sm text-[var(--fifa-sub)]">
-                Saved locally so refresh keeps you in the lobby.
+                Name shown in lobbies.
               </p>
             </div>
             <FifaField
@@ -872,11 +884,6 @@ function DashboardContent() {
               placeholder="Guest4821"
               value={displayName}
             />
-            {session ? (
-              <p className="text-[11px] tracking-[0.14em] break-all text-white/35 uppercase">
-                Session {session.clientId.slice(0, 8)}
-              </p>
-            ) : null}
           </div>
         </Panel>
 
@@ -898,14 +905,16 @@ function DashboardContent() {
                     if (pendingMembership) {
                       return `Saved seat in ${session?.lobby?.code ?? "lobby"} could not be restored.`;
                     }
-                    if (!signedIn) {
-                      return "Sign in to find a match or play a friend.";
+                    if (!canPlay) {
+                      return guestBootError
+                        ? "Could not start as guest."
+                        : "Getting ready…";
                     }
-                    return "One shared queue — or invite a friend with a code.";
+                    return "Find a match or invite a friend.";
                   })()}
                 </p>
               </div>
-              {hasMembership || queueWaiting || !signedIn ? null : (
+              {hasMembership || queueWaiting || !canPlay ? null : (
                 <div className="flex overflow-hidden border border-white/15">
                   <button
                     className={`flex-1 px-3 py-1.5 text-[11px] font-semibold tracking-[0.14em] uppercase ${
@@ -932,7 +941,7 @@ function DashboardContent() {
                 </div>
               )}
               {playPath === "friend" &&
-              !(hasMembership || queueWaiting || !signedIn) ? (
+              !(hasMembership || queueWaiting || !canPlay) ? (
                 <div className="flex overflow-hidden border border-white/15">
                   <button
                     className={`flex-1 px-3 py-1.5 text-[11px] font-semibold tracking-[0.14em] uppercase ${
@@ -960,43 +969,23 @@ function DashboardContent() {
               ) : null}
             </div>
 
-            {authLoading ? (
-              <p className="text-sm text-[var(--fifa-sub)]">
-                Checking your account…
-              </p>
+            {authLoading || !(canPlay || guestBootError || activeLobby) ? (
+              <p className="text-sm text-[var(--fifa-sub)]">Getting ready…</p>
             ) : null}
 
-            {showSignInGate ? (
-              <div className="flex flex-col gap-3">
-                <p className="text-sm text-[var(--fifa-sub)]">
-                  {joinCode.trim().length >= 4
-                    ? `Invite code ${joinCode} is ready. Sign in to join.`
-                    : "Lobbies are tied to your Auth account."}
-                </p>
-                <Link
-                  className="inline-flex items-center justify-center border border-[var(--fifa-gold-1)] bg-[var(--fifa-gold-1)] px-4 py-3 text-center text-xs font-semibold tracking-[0.16em] text-black uppercase transition hover:brightness-110"
-                  href={loginHref}
-                >
-                  Sign in to play
-                </Link>
-                <Link
-                  className="text-center text-xs tracking-[0.14em] text-[var(--fifa-gold-1)] uppercase hover:underline"
-                  href={signupHref}
-                >
-                  Create an account
-                </Link>
-              </div>
+            {guestBootError ? (
+              <p className="text-sm text-[var(--fifa-danger)]">
+                {guestBootError}
+              </p>
             ) : null}
 
             {activeLobby ? (
               <div className="flex flex-col gap-3">
                 <p className="text-sm text-[var(--fifa-sub)]">
-                  {you?.is_host
-                    ? "You are host. Leaving promotes the next player, or closes an empty room."
-                    : "Leave anytime. The host stays unless the room empties."}
+                  {you?.is_host ? "You are host." : "You are in this lobby."}
                 </p>
                 <FifaButton
-                  disabled={busy || restoring || !signedIn}
+                  disabled={busy || restoring || !canPlay}
                   onClick={() => void onLeave()}
                   type="button"
                   variant="ghost"
@@ -1006,7 +995,7 @@ function DashboardContent() {
               </div>
             ) : null}
 
-            {pendingMembership && signedIn ? (
+            {pendingMembership && canPlay ? (
               <div className="flex flex-col gap-3">
                 <p className="text-sm text-[var(--fifa-sub)]">
                   Retry to rejoin, or leave so your seat is freed before
@@ -1031,7 +1020,7 @@ function DashboardContent() {
               </div>
             ) : null}
 
-            {signedIn &&
+            {canPlay &&
             !(hasMembership || restoring || queueWaiting) &&
             playPath === "find" ? (
               <div className="flex flex-col gap-4">
@@ -1050,7 +1039,7 @@ function DashboardContent() {
               </div>
             ) : null}
 
-            {signedIn && queueWaiting && !activeLobby ? (
+            {canPlay && queueWaiting && !activeLobby ? (
               <div className="flex flex-col gap-4">
                 <p className="text-sm text-[var(--fifa-sub)]">
                   Waiting for an opponent…
@@ -1066,7 +1055,7 @@ function DashboardContent() {
               </div>
             ) : null}
 
-            {signedIn &&
+            {canPlay &&
             !(hasMembership || restoring || queueWaiting) &&
             playPath === "friend" &&
             friendMode === "create" ? (
@@ -1084,7 +1073,7 @@ function DashboardContent() {
               </form>
             ) : null}
 
-            {signedIn &&
+            {canPlay &&
             !(hasMembership || restoring || queueWaiting) &&
             playPath === "friend" &&
             friendMode === "join" ? (
