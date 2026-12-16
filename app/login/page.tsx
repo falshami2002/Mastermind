@@ -8,6 +8,7 @@ import { FifaButton } from "@/app/components/fifa/FifaButton";
 import { FifaField } from "@/app/components/fifa/FifaField";
 import { FifaShell } from "@/app/components/fifa/FifaShell";
 import { Panel } from "@/app/components/fifa/Panel";
+import { HCaptchaBox } from "@/app/components/HCaptchaBox";
 import { FIFA_COLORS } from "@/app/theme/fifa";
 import { seedDisplayNameIfEmpty } from "@/lib/player-session-seed";
 import { isSafeRelativePath } from "@/lib/safe-path";
@@ -17,6 +18,7 @@ import {
   isSupabaseConfigured,
   supabaseConfigErrorMessage,
 } from "@/lib/supabase/env";
+import { isHcaptchaConfigured } from "@/lib/supabase/hcaptcha";
 
 export default function LogInPage() {
   return (
@@ -45,6 +47,8 @@ function LogInForm() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const needsCaptcha = isHcaptchaConfigured();
 
   const nextRaw = searchParams.get("next") ?? "/dashboard";
   const next = isSafeRelativePath(nextRaw) ? nextRaw : "/dashboard";
@@ -78,6 +82,11 @@ function LogInForm() {
       return;
     }
 
+    if (needsCaptcha && !recoveryMode && !captchaToken) {
+      setError("Complete the captcha to sign in.");
+      return;
+    }
+
     setBusy(true);
     try {
       const supabase = createBrowserSupabaseClient();
@@ -108,6 +117,7 @@ function LogInForm() {
         await supabase.auth.signInWithPassword({
           email: email.trim(),
           password,
+          options: captchaToken ? { captchaToken } : undefined,
         });
       if (signInError) {
         throw signInError;
@@ -118,6 +128,7 @@ function LogInForm() {
       router.refresh();
       router.push(next);
     } catch (err) {
+      setCaptchaToken(null);
       setError(err instanceof Error ? err.message : "Could not sign in.");
     } finally {
       setBusy(false);
@@ -135,19 +146,28 @@ function LogInForm() {
       setError(supabaseConfigErrorMessage());
       return;
     }
+    if (needsCaptcha && !captchaToken) {
+      setError("Complete the captcha, then request a reset.");
+      return;
+    }
+
     setBusy(true);
     try {
       const supabase = createBrowserSupabaseClient();
       const redirectTo = `${window.location.origin}/login`;
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(
         email.trim(),
-        { redirectTo }
+        {
+          redirectTo,
+          captchaToken: captchaToken ?? undefined,
+        }
       );
       if (resetError) {
         throw resetError;
       }
       setInfo("Check your email for a password reset link.");
     } catch (err) {
+      setCaptchaToken(null);
       setError(
         err instanceof Error ? err.message : "Could not send reset email."
       );
@@ -240,6 +260,13 @@ function LogInForm() {
               </>
             )}
 
+            {needsCaptcha && !recoveryMode ? (
+              <HCaptchaBox
+                onExpire={() => setCaptchaToken(null)}
+                onVerify={setCaptchaToken}
+              />
+            ) : null}
+
             {error ? (
               <p className="text-sm" style={{ color: FIFA_COLORS.danger }}>
                 {error}
@@ -257,7 +284,9 @@ function LogInForm() {
                 busy ||
                 (recoveryMode
                   ? newPassword.length < 6 || confirmPassword.length < 6
-                  : email.trim().length < 3 || password.length < 6)
+                  : email.trim().length < 3 ||
+                    password.length < 6 ||
+                    (needsCaptcha && !captchaToken))
               }
               type="submit"
               variant="solid"

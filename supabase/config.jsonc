@@ -252,11 +252,11 @@
       "web3": 30
     },
 
-    // Configure one of the supported captcha providers: `hcaptcha`, `turnstile`.
+    // Local CLI captcha (hosted project: set secret in the Supabase dashboard only).
     // "captcha": {
     //   "enabled": true,
     //   "provider": "hcaptcha",
-    //   "secret": ""
+    //   "secret": "env(HCAPTCHA_SECRET)"
     // },
 
     "email": {

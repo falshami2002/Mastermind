@@ -23,6 +23,8 @@ Auth → URL configuration: Site URL + redirect allow-list must include your Net
 
 **Anonymous sign-ins:** turn on under Authentication → Providers (or Settings) so guests can play without email. Local CLI has `enable_anonymous_sign_ins: true` in `config.jsonc`.
 
+**hCaptcha:** enable under Authentication → Attack Protection / CAPTCHA. Paste the hCaptcha **secret** only in the Supabase dashboard (never in the app). The public **site key** is used by login, signup, and guest play (`NEXT_PUBLIC_HCAPTCHA_SITE_KEY`, with a default in code).
+
 ## Local CLI
 
 ```bash

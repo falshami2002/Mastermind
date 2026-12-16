@@ -8,6 +8,7 @@ import { FifaButton } from "@/app/components/fifa/FifaButton";
 import { FifaField } from "@/app/components/fifa/FifaField";
 import { FifaShell } from "@/app/components/fifa/FifaShell";
 import { Panel } from "@/app/components/fifa/Panel";
+import { HCaptchaBox } from "@/app/components/HCaptchaBox";
 import { FIFA_COLORS } from "@/app/theme/fifa";
 import { normalizeSessionDisplayName } from "@/lib/player-session";
 import { seedDisplayNameIfEmpty } from "@/lib/player-session-seed";
@@ -17,6 +18,7 @@ import {
   isSupabaseConfigured,
   supabaseConfigErrorMessage,
 } from "@/lib/supabase/env";
+import { isHcaptchaConfigured } from "@/lib/supabase/hcaptcha";
 
 export default function SignUpPage() {
   return (
@@ -44,6 +46,8 @@ function SignUpForm() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const needsCaptcha = isHcaptchaConfigured();
 
   const nextRaw = searchParams.get("next") ?? "/dashboard";
   const next = isSafeRelativePath(nextRaw) ? nextRaw : "/dashboard";
@@ -71,6 +75,10 @@ function SignUpForm() {
       setError(supabaseConfigErrorMessage());
       return;
     }
+    if (needsCaptcha && !captchaToken) {
+      setError("Complete the captcha to sign up.");
+      return;
+    }
 
     setBusy(true);
     try {
@@ -83,6 +91,7 @@ function SignUpForm() {
             display_name: displayName,
             username: displayName,
           },
+          captchaToken: captchaToken ?? undefined,
         },
       });
       if (signUpError) {
@@ -100,6 +109,7 @@ function SignUpForm() {
       // Email confirmation may be required depending on project settings.
       setInfo("Account created. Check your email to confirm, then sign in.");
     } catch (err) {
+      setCaptchaToken(null);
       setError(err instanceof Error ? err.message : "Could not sign up.");
     } finally {
       setBusy(false);
@@ -175,6 +185,13 @@ function SignUpForm() {
               </Link>
             </div>
 
+            {needsCaptcha ? (
+              <HCaptchaBox
+                onExpire={() => setCaptchaToken(null)}
+                onVerify={setCaptchaToken}
+              />
+            ) : null}
+
             {error ? (
               <p className="text-sm" style={{ color: FIFA_COLORS.danger }}>
                 {error}
@@ -188,7 +205,7 @@ function SignUpForm() {
 
             <FifaButton
               className="w-full"
-              disabled={busy}
+              disabled={busy || (needsCaptcha && !captchaToken)}
               type="submit"
               variant="solid"
             >

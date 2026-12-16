@@ -15,6 +15,7 @@ import { FifaButton } from "@/app/components/fifa/FifaButton";
 import { FifaField } from "@/app/components/fifa/FifaField";
 import { FifaShell } from "@/app/components/fifa/FifaShell";
 import { Panel } from "@/app/components/fifa/Panel";
+import { HCaptchaBox } from "@/app/components/HCaptchaBox";
 import { useAuthUser } from "@/app/components/useAuthUser";
 import { useLobbyRealtime } from "@/app/components/useLobbyRealtime";
 import { useMatchmakingRealtime } from "@/app/components/useMatchmakingRealtime";
@@ -54,6 +55,7 @@ import {
 } from "@/lib/player-session";
 import { seedDisplayNameIfEmpty } from "@/lib/player-session-seed";
 import { ensurePlaySession } from "@/lib/supabase/ensure-play-session";
+import { isCaptchaRequiredError } from "@/lib/supabase/hcaptcha";
 import type { LobbyWithPlayers } from "@/lib/supabase/types";
 
 type PlayPath = "find" | "friend";
@@ -98,6 +100,8 @@ function DashboardContent() {
     canPlay,
   } = useAuthUser();
   const [guestBootError, setGuestBootError] = useState<string | null>(null);
+  const [awaitingGuestCaptcha, setAwaitingGuestCaptcha] = useState(false);
+  const [guestCaptchaBusy, setGuestCaptchaBusy] = useState(false);
 
   const setPlayPath = useCallback(
     (next: PlayPath) => {
@@ -524,23 +528,54 @@ function DashboardContent() {
 
   // Guests play via anonymous Auth (no email). Enable Anonymous sign-ins in Supabase.
   // ensurePlaySession re-applies any local session so useAuthUser gets an event.
+  // With hosted CAPTCHA, anonymous boot waits for hCaptcha below.
   useEffect(() => {
     if (authLoading || user) {
       setGuestBootError(null);
+      setAwaitingGuestCaptcha(false);
       return;
     }
     let cancelled = false;
-    void ensurePlaySession().catch((err: unknown) => {
-      if (!cancelled) {
+    void ensurePlaySession()
+      .then(() => {
+        if (!cancelled) {
+          setAwaitingGuestCaptcha(false);
+          setGuestBootError(null);
+        }
+      })
+      .catch((err: unknown) => {
+        if (cancelled) {
+          return;
+        }
+        if (isCaptchaRequiredError(err)) {
+          setAwaitingGuestCaptcha(true);
+          setGuestBootError(null);
+          return;
+        }
         setGuestBootError(
           err instanceof Error ? err.message : "Could not start as guest."
         );
-      }
-    });
+      });
     return () => {
       cancelled = true;
     };
   }, [authLoading, user]);
+
+  async function onGuestCaptchaVerify(token: string) {
+    setGuestCaptchaBusy(true);
+    setGuestBootError(null);
+    try {
+      await ensurePlaySession(token);
+      setAwaitingGuestCaptcha(false);
+    } catch (err: unknown) {
+      setGuestBootError(
+        err instanceof Error ? err.message : "Could not start as guest."
+      );
+      setAwaitingGuestCaptcha(true);
+    } finally {
+      setGuestCaptchaBusy(false);
+    }
+  }
 
   async function onCreate(event: FormEvent) {
     event.preventDefault();
@@ -906,9 +941,13 @@ function DashboardContent() {
                       return `Saved seat in ${session?.lobby?.code ?? "lobby"} could not be restored.`;
                     }
                     if (!canPlay) {
-                      return guestBootError
-                        ? "Could not start as guest."
-                        : "Getting ready…";
+                      if (guestBootError) {
+                        return "Could not start as guest.";
+                      }
+                      if (awaitingGuestCaptcha) {
+                        return "Verify to play as guest.";
+                      }
+                      return "Getting ready…";
                     }
                     return "Find a match or invite a friend.";
                   })()}
@@ -969,8 +1008,27 @@ function DashboardContent() {
               ) : null}
             </div>
 
-            {authLoading || !(canPlay || guestBootError || activeLobby) ? (
+            {authLoading ||
+            !(
+              canPlay ||
+              guestBootError ||
+              awaitingGuestCaptcha ||
+              activeLobby
+            ) ? (
               <p className="text-sm text-[var(--fifa-sub)]">Getting ready…</p>
+            ) : null}
+
+            {awaitingGuestCaptcha && !canPlay ? (
+              <div className="flex flex-col gap-2">
+                <p className="text-sm text-[var(--fifa-sub)]">
+                  {guestCaptchaBusy
+                    ? "Starting guest session…"
+                    : "Complete the check to play as guest."}
+                </p>
+                <HCaptchaBox
+                  onVerify={(token) => void onGuestCaptchaVerify(token)}
+                />
+              </div>
             ) : null}
 
             {guestBootError ? (
