@@ -1,6 +1,6 @@
 "use client";
 
-import type HCaptcha from "@hcaptcha/react-hcaptcha";
+import HCaptcha from "@hcaptcha/react-hcaptcha";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { FormEvent } from "react";
@@ -16,7 +16,6 @@ import { FifaButton } from "@/app/components/fifa/FifaButton";
 import { FifaField } from "@/app/components/fifa/FifaField";
 import { FifaShell } from "@/app/components/fifa/FifaShell";
 import { Panel } from "@/app/components/fifa/Panel";
-import { HCaptchaBox } from "@/app/components/HCaptchaBox";
 import { useAuthUser } from "@/app/components/useAuthUser";
 import { useLobbyRealtime } from "@/app/components/useLobbyRealtime";
 import { useMatchmakingRealtime } from "@/app/components/useMatchmakingRealtime";
@@ -56,7 +55,10 @@ import {
 } from "@/lib/player-session";
 import { seedDisplayNameIfEmpty } from "@/lib/player-session-seed";
 import { ensurePlaySession } from "@/lib/supabase/ensure-play-session";
-import { isCaptchaRequiredError } from "@/lib/supabase/hcaptcha";
+import {
+  getHcaptchaSiteKey,
+  isCaptchaRequiredError,
+} from "@/lib/supabase/hcaptcha";
 import type { LobbyWithPlayers } from "@/lib/supabase/types";
 
 type PlayPath = "find" | "friend";
@@ -103,7 +105,10 @@ function DashboardContent() {
   const [guestBootError, setGuestBootError] = useState<string | null>(null);
   const [awaitingGuestCaptcha, setAwaitingGuestCaptcha] = useState(false);
   const [guestCaptchaBusy, setGuestCaptchaBusy] = useState(false);
-  const guestCaptchaRef = useRef<HCaptcha>(null);
+  // Same hCaptcha pattern as Supabase Auth docs (token + ref.resetCaptcha).
+  const [guestCaptchaToken, setGuestCaptchaToken] = useState<string>();
+  const guestCaptcha = useRef<HCaptcha>(null);
+  const hcaptchaSiteKey = getHcaptchaSiteKey();
 
   const setPlayPath = useCallback(
     (next: PlayPath) => {
@@ -563,25 +568,42 @@ function DashboardContent() {
     };
   }, [authLoading, user]);
 
-  async function onGuestCaptchaVerify(token: string) {
+  useEffect(() => {
+    if (!(awaitingGuestCaptcha && guestCaptchaToken)) {
+      return;
+    }
+    let cancelled = false;
     setGuestCaptchaBusy(true);
     setGuestBootError(null);
-    try {
-      await ensurePlaySession(token);
-      setAwaitingGuestCaptcha(false);
-    } catch (err: unknown) {
-      setGuestBootError(
-        err instanceof Error ? err.message : "Could not start as guest."
-      );
-      setAwaitingGuestCaptcha(true);
-    } finally {
-      const captcha = guestCaptchaRef.current;
-      if (captcha) {
-        captcha.resetCaptcha();
-      }
-      setGuestCaptchaBusy(false);
-    }
-  }
+    void ensurePlaySession(guestCaptchaToken)
+      .then(() => {
+        if (cancelled) {
+          return;
+        }
+        guestCaptcha.current!.resetCaptcha();
+        setGuestCaptchaToken(undefined);
+        setAwaitingGuestCaptcha(false);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) {
+          return;
+        }
+        guestCaptcha.current!.resetCaptcha();
+        setGuestCaptchaToken(undefined);
+        setGuestBootError(
+          err instanceof Error ? err.message : "Could not start as guest."
+        );
+        setAwaitingGuestCaptcha(true);
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setGuestCaptchaBusy(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [awaitingGuestCaptcha, guestCaptchaToken]);
 
   async function onCreate(event: FormEvent) {
     event.preventDefault();
@@ -1031,10 +1053,15 @@ function DashboardContent() {
                     ? "Starting guest session…"
                     : "Complete the check to play as guest."}
                 </p>
-                <HCaptchaBox
-                  onVerify={(token) => void onGuestCaptchaVerify(token)}
-                  ref={guestCaptchaRef}
-                />
+                <div className="flex justify-center">
+                  <HCaptcha
+                    onVerify={(token) => {
+                      setGuestCaptchaToken(token);
+                    }}
+                    ref={guestCaptcha}
+                    sitekey={hcaptchaSiteKey}
+                  />
+                </div>
               </div>
             ) : null}
 

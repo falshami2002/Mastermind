@@ -1,18 +1,20 @@
 "use client";
 
-import type HCaptcha from "@hcaptcha/react-hcaptcha";
+import HCaptcha from "@hcaptcha/react-hcaptcha";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { FifaShell } from "@/app/components/fifa/FifaShell";
-import { HCaptchaBox } from "@/app/components/HCaptchaBox";
 import { LiveMatchBoard } from "@/app/components/match/LiveMatchBoard";
 import { useAuthUser } from "@/app/components/useAuthUser";
 import { FIFA_COLORS } from "@/app/theme/fifa";
 import { getMatch } from "@/lib/match-api";
 import type { MatchPublic } from "@/lib/match-types";
 import { ensurePlaySession } from "@/lib/supabase/ensure-play-session";
-import { isCaptchaRequiredError } from "@/lib/supabase/hcaptcha";
+import {
+  getHcaptchaSiteKey,
+  isCaptchaRequiredError,
+} from "@/lib/supabase/hcaptcha";
 
 export default function MatchPage() {
   const params = useParams<{ id: string }>();
@@ -23,7 +25,10 @@ export default function MatchPage() {
   const [loading, setLoading] = useState(true);
   const [awaitingCaptcha, setAwaitingCaptcha] = useState(false);
   const [captchaBusy, setCaptchaBusy] = useState(false);
-  const captchaRef = useRef<HCaptcha>(null);
+  // Same pattern as https://supabase.com/docs/guides/auth/auth-captcha
+  const [captchaToken, setCaptchaToken] = useState<string>();
+  const captcha = useRef<HCaptcha>(null);
+  const hcaptchaSiteKey = getHcaptchaSiteKey();
 
   useEffect(() => {
     if (authLoading || !matchId) {
@@ -85,23 +90,42 @@ export default function MatchPage() {
     };
   }, [authLoading, matchId, user]);
 
-  async function onCaptchaVerify(token: string) {
+  useEffect(() => {
+    if (!(awaitingCaptcha && captchaToken)) {
+      return;
+    }
+    let cancelled = false;
     setCaptchaBusy(true);
     setError(null);
-    try {
-      await ensurePlaySession(token);
-      setAwaitingCaptcha(false);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Could not join as guest.");
-      setAwaitingCaptcha(true);
-    } finally {
-      const captcha = captchaRef.current;
-      if (captcha) {
-        captcha.resetCaptcha();
-      }
-      setCaptchaBusy(false);
-    }
-  }
+    void ensurePlaySession(captchaToken)
+      .then(() => {
+        if (cancelled) {
+          return;
+        }
+        captcha.current!.resetCaptcha();
+        setCaptchaToken(undefined);
+        setAwaitingCaptcha(false);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) {
+          return;
+        }
+        captcha.current!.resetCaptcha();
+        setCaptchaToken(undefined);
+        setError(
+          err instanceof Error ? err.message : "Could not join as guest."
+        );
+        setAwaitingCaptcha(true);
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setCaptchaBusy(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [awaitingCaptcha, captchaToken]);
 
   return (
     <FifaShell active="play">
@@ -129,10 +153,15 @@ export default function MatchPage() {
               ? "Starting guest session…"
               : "Complete the check to view this match."}
           </p>
-          <HCaptchaBox
-            onVerify={(token) => void onCaptchaVerify(token)}
-            ref={captchaRef}
-          />
+          <div className="flex justify-center">
+            <HCaptcha
+              onVerify={(token) => {
+                setCaptchaToken(token);
+              }}
+              ref={captcha}
+              sitekey={hcaptchaSiteKey}
+            />
+          </div>
         </div>
       ) : null}
 

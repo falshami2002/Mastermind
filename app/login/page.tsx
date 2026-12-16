@@ -1,6 +1,6 @@
 "use client";
 
-import type HCaptcha from "@hcaptcha/react-hcaptcha";
+import HCaptcha from "@hcaptcha/react-hcaptcha";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { FormEvent } from "react";
@@ -9,7 +9,6 @@ import { FifaButton } from "@/app/components/fifa/FifaButton";
 import { FifaField } from "@/app/components/fifa/FifaField";
 import { FifaShell } from "@/app/components/fifa/FifaShell";
 import { Panel } from "@/app/components/fifa/Panel";
-import { HCaptchaBox } from "@/app/components/HCaptchaBox";
 import { FIFA_COLORS } from "@/app/theme/fifa";
 import { seedDisplayNameIfEmpty } from "@/lib/player-session-seed";
 import { isSafeRelativePath } from "@/lib/safe-path";
@@ -19,7 +18,10 @@ import {
   isSupabaseConfigured,
   supabaseConfigErrorMessage,
 } from "@/lib/supabase/env";
-import { isHcaptchaConfigured } from "@/lib/supabase/hcaptcha";
+import {
+  getHcaptchaSiteKey,
+  isHcaptchaConfigured,
+} from "@/lib/supabase/hcaptcha";
 
 export default function LogInPage() {
   return (
@@ -48,21 +50,14 @@ function LogInForm() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
-  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
-  const captchaRef = useRef<HCaptcha>(null);
+  // Same pattern as https://supabase.com/docs/guides/auth/auth-captcha
+  const [captchaToken, setCaptchaToken] = useState<string>();
+  const captcha = useRef<HCaptcha>(null);
   const needsCaptcha = isHcaptchaConfigured();
+  const hcaptchaSiteKey = getHcaptchaSiteKey();
 
   const nextRaw = searchParams.get("next") ?? "/dashboard";
   const next = isSafeRelativePath(nextRaw) ? nextRaw : "/dashboard";
-
-  // Supabase docs: reset after each Auth call — tokens are one-time use.
-  function resetCaptcha() {
-    setCaptchaToken(null);
-    const captcha = captchaRef.current;
-    if (captcha) {
-      captcha.resetCaptcha();
-    }
-  }
 
   useEffect(() => {
     if (!isSupabaseConfigured()) {
@@ -128,9 +123,10 @@ function LogInForm() {
         await supabase.auth.signInWithPassword({
           email: email.trim(),
           password,
-          options: captchaToken ? { captchaToken } : undefined,
+          options: { captchaToken },
         });
-      resetCaptcha();
+      captcha.current!.resetCaptcha();
+      setCaptchaToken(undefined);
       if (signInError) {
         throw signInError;
       }
@@ -140,7 +136,8 @@ function LogInForm() {
       router.refresh();
       router.push(next);
     } catch (err) {
-      resetCaptcha();
+      captcha.current!.resetCaptcha();
+      setCaptchaToken(undefined);
       setError(err instanceof Error ? err.message : "Could not sign in.");
     } finally {
       setBusy(false);
@@ -171,16 +168,18 @@ function LogInForm() {
         email.trim(),
         {
           redirectTo,
-          captchaToken: captchaToken ?? undefined,
+          captchaToken,
         }
       );
-      resetCaptcha();
+      captcha.current!.resetCaptcha();
+      setCaptchaToken(undefined);
       if (resetError) {
         throw resetError;
       }
       setInfo("Check your email for a password reset link.");
     } catch (err) {
-      resetCaptcha();
+      captcha.current!.resetCaptcha();
+      setCaptchaToken(undefined);
       setError(
         err instanceof Error ? err.message : "Could not send reset email."
       );
@@ -274,11 +273,15 @@ function LogInForm() {
             )}
 
             {needsCaptcha && !recoveryMode ? (
-              <HCaptchaBox
-                onExpire={() => setCaptchaToken(null)}
-                onVerify={setCaptchaToken}
-                ref={captchaRef}
-              />
+              <div className="flex justify-center">
+                <HCaptcha
+                  onVerify={(token) => {
+                    setCaptchaToken(token);
+                  }}
+                  ref={captcha}
+                  sitekey={hcaptchaSiteKey}
+                />
+              </div>
             ) : null}
 
             {error ? (
