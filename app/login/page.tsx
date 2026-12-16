@@ -1,9 +1,10 @@
 "use client";
 
+import HCaptcha from "@hcaptcha/react-hcaptcha";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { FormEvent } from "react";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { FifaButton } from "@/app/components/fifa/FifaButton";
 import { FifaField } from "@/app/components/fifa/FifaField";
 import { FifaShell } from "@/app/components/fifa/FifaShell";
@@ -17,6 +18,11 @@ import {
   isSupabaseConfigured,
   supabaseConfigErrorMessage,
 } from "@/lib/supabase/env";
+import {
+  getHcaptchaSiteKey,
+  isHcaptchaConfigured,
+  resetHcaptcha,
+} from "@/lib/supabase/hcaptcha";
 
 export default function LogInPage() {
   return (
@@ -45,6 +51,11 @@ function LogInForm() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  // Same pattern as https://supabase.com/docs/guides/auth/auth-captcha
+  const [captchaToken, setCaptchaToken] = useState<string>();
+  const captcha = useRef<HCaptcha>(null);
+  const needsCaptcha = isHcaptchaConfigured();
+  const hcaptchaSiteKey = getHcaptchaSiteKey();
 
   const nextRaw = searchParams.get("next") ?? "/dashboard";
   const next = isSafeRelativePath(nextRaw) ? nextRaw : "/dashboard";
@@ -78,6 +89,11 @@ function LogInForm() {
       return;
     }
 
+    if (needsCaptcha && !recoveryMode && !captchaToken) {
+      setError("Complete the captcha to sign in.");
+      return;
+    }
+
     setBusy(true);
     try {
       const supabase = createBrowserSupabaseClient();
@@ -108,7 +124,10 @@ function LogInForm() {
         await supabase.auth.signInWithPassword({
           email: email.trim(),
           password,
+          options: { captchaToken },
         });
+      resetHcaptcha(captcha.current);
+      setCaptchaToken(undefined);
       if (signInError) {
         throw signInError;
       }
@@ -118,6 +137,8 @@ function LogInForm() {
       router.refresh();
       router.push(next);
     } catch (err) {
+      resetHcaptcha(captcha.current);
+      setCaptchaToken(undefined);
       setError(err instanceof Error ? err.message : "Could not sign in.");
     } finally {
       setBusy(false);
@@ -135,19 +156,31 @@ function LogInForm() {
       setError(supabaseConfigErrorMessage());
       return;
     }
+    if (needsCaptcha && !captchaToken) {
+      setError("Complete the captcha, then request a reset.");
+      return;
+    }
+
     setBusy(true);
     try {
       const supabase = createBrowserSupabaseClient();
       const redirectTo = `${window.location.origin}/login`;
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(
         email.trim(),
-        { redirectTo }
+        {
+          redirectTo,
+          captchaToken,
+        }
       );
+      resetHcaptcha(captcha.current);
+      setCaptchaToken(undefined);
       if (resetError) {
         throw resetError;
       }
       setInfo("Check your email for a password reset link.");
     } catch (err) {
+      resetHcaptcha(captcha.current);
+      setCaptchaToken(undefined);
       setError(
         err instanceof Error ? err.message : "Could not send reset email."
       );
@@ -240,6 +273,21 @@ function LogInForm() {
               </>
             )}
 
+            {needsCaptcha && !recoveryMode ? (
+              <div className="flex justify-center">
+                <HCaptcha
+                  onExpire={() => {
+                    setCaptchaToken(undefined);
+                  }}
+                  onVerify={(token) => {
+                    setCaptchaToken(token);
+                  }}
+                  ref={captcha}
+                  sitekey={hcaptchaSiteKey}
+                />
+              </div>
+            ) : null}
+
             {error ? (
               <p className="text-sm" style={{ color: FIFA_COLORS.danger }}>
                 {error}
@@ -257,7 +305,9 @@ function LogInForm() {
                 busy ||
                 (recoveryMode
                   ? newPassword.length < 6 || confirmPassword.length < 6
-                  : email.trim().length < 3 || password.length < 6)
+                  : email.trim().length < 3 ||
+                    password.length < 6 ||
+                    (needsCaptcha && !captchaToken))
               }
               type="submit"
               variant="solid"

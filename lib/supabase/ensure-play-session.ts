@@ -2,6 +2,10 @@ import type { User } from "@supabase/supabase-js";
 import { notifyAuthLocalSync } from "@/lib/supabase/auth-local-sync";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
+import {
+  CaptchaRequiredError,
+  isHcaptchaConfigured,
+} from "@/lib/supabase/hcaptcha";
 
 /**
  * Ensure there is an Auth user for play. Guests get an anonymous session
@@ -10,8 +14,11 @@ import { isSupabaseConfigured } from "@/lib/supabase/env";
  * Prefer an existing local session before signing in anonymously. When a
  * local session is already present, notify auth hooks to re-read it instead
  * of calling setSession (which can fail closed on transient Auth errors).
+ *
+ * When hosted Auth CAPTCHA is on, pass `captchaToken` from hCaptcha for the
+ * anonymous sign-in path.
  */
-export async function ensurePlaySession(): Promise<User> {
+export async function ensurePlaySession(captchaToken?: string): Promise<User> {
   if (!isSupabaseConfigured()) {
     throw new Error("Supabase is not configured.");
   }
@@ -40,7 +47,13 @@ export async function ensurePlaySession(): Promise<User> {
     throw new Error(userError.message);
   }
 
-  const { data, error } = await supabase.auth.signInAnonymously();
+  if (isHcaptchaConfigured() && !captchaToken) {
+    throw new CaptchaRequiredError("Complete the captcha to play as guest.");
+  }
+
+  const { data, error } = await supabase.auth.signInAnonymously(
+    captchaToken ? { options: { captchaToken } } : undefined
+  );
   if (error || !data.user) {
     throw new Error(
       error?.message ||

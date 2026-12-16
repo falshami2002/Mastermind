@@ -1,8 +1,9 @@
 "use client";
 
+import HCaptcha from "@hcaptcha/react-hcaptcha";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FifaShell } from "@/app/components/fifa/FifaShell";
 import { LiveMatchBoard } from "@/app/components/match/LiveMatchBoard";
 import { useAuthUser } from "@/app/components/useAuthUser";
@@ -10,6 +11,11 @@ import { FIFA_COLORS } from "@/app/theme/fifa";
 import { getMatch } from "@/lib/match-api";
 import type { MatchPublic } from "@/lib/match-types";
 import { ensurePlaySession } from "@/lib/supabase/ensure-play-session";
+import {
+  getHcaptchaSiteKey,
+  isCaptchaRequiredError,
+  resetHcaptcha,
+} from "@/lib/supabase/hcaptcha";
 
 export default function MatchPage() {
   const params = useParams<{ id: string }>();
@@ -18,6 +24,10 @@ export default function MatchPage() {
   const [match, setMatch] = useState<MatchPublic | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [awaitingCaptcha, setAwaitingCaptcha] = useState(false);
+  const [captchaBusy, setCaptchaBusy] = useState(false);
+  const captcha = useRef<HCaptcha>(null);
+  const hcaptchaSiteKey = getHcaptchaSiteKey();
 
   useEffect(() => {
     if (authLoading || !matchId) {
@@ -25,15 +35,28 @@ export default function MatchPage() {
     }
     if (!user) {
       let cancelled = false;
-      // setSession inside ensurePlaySession updates useAuthUser via auth events.
-      void ensurePlaySession().catch((err: unknown) => {
-        if (!cancelled) {
+      void ensurePlaySession()
+        .then(() => {
+          if (!cancelled) {
+            setAwaitingCaptcha(false);
+            setError(null);
+          }
+        })
+        .catch((err: unknown) => {
+          if (cancelled) {
+            return;
+          }
+          if (isCaptchaRequiredError(err)) {
+            setAwaitingCaptcha(true);
+            setLoading(false);
+            setError(null);
+            return;
+          }
           setLoading(false);
           setError(
             err instanceof Error ? err.message : "Could not join as guest."
           );
-        }
-      });
+        });
       return () => {
         cancelled = true;
       };
@@ -66,6 +89,23 @@ export default function MatchPage() {
     };
   }, [authLoading, matchId, user]);
 
+  // Guest has no form submit — run Auth from onVerify, then resetCaptcha (docs).
+  async function onCaptchaVerify(captchaToken: string) {
+    setCaptchaBusy(true);
+    setError(null);
+    try {
+      await ensurePlaySession(captchaToken);
+      resetHcaptcha(captcha.current);
+      setAwaitingCaptcha(false);
+    } catch (err: unknown) {
+      resetHcaptcha(captcha.current);
+      setError(err instanceof Error ? err.message : "Could not join as guest.");
+      setAwaitingCaptcha(true);
+    } finally {
+      setCaptchaBusy(false);
+    }
+  }
+
   return (
     <FifaShell active="play">
       <div className="mb-5 flex flex-wrap items-center gap-3 pt-2 text-[11px] tracking-[0.16em] uppercase">
@@ -83,6 +123,25 @@ export default function MatchPage() {
         <p className="text-sm tracking-[0.14em] text-[var(--fifa-sub)] uppercase">
           Loading match…
         </p>
+      ) : null}
+
+      {awaitingCaptcha && !user ? (
+        <div className="flex flex-col gap-3 py-6">
+          <p className="text-sm text-[var(--fifa-sub)]">
+            {captchaBusy
+              ? "Starting guest session…"
+              : "Complete the check to view this match."}
+          </p>
+          <div className="flex justify-center">
+            <HCaptcha
+              onVerify={(token) => {
+                void onCaptchaVerify(token);
+              }}
+              ref={captcha}
+              sitekey={hcaptchaSiteKey}
+            />
+          </div>
+        </div>
       ) : null}
 
       {error ? (

@@ -1,9 +1,10 @@
 "use client";
 
+import HCaptcha from "@hcaptcha/react-hcaptcha";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { FormEvent } from "react";
-import { Suspense, useState } from "react";
+import { Suspense, useRef, useState } from "react";
 import { FifaButton } from "@/app/components/fifa/FifaButton";
 import { FifaField } from "@/app/components/fifa/FifaField";
 import { FifaShell } from "@/app/components/fifa/FifaShell";
@@ -17,6 +18,11 @@ import {
   isSupabaseConfigured,
   supabaseConfigErrorMessage,
 } from "@/lib/supabase/env";
+import {
+  getHcaptchaSiteKey,
+  isHcaptchaConfigured,
+  resetHcaptcha,
+} from "@/lib/supabase/hcaptcha";
 
 export default function SignUpPage() {
   return (
@@ -44,6 +50,11 @@ function SignUpForm() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  // Same pattern as https://supabase.com/docs/guides/auth/auth-captcha
+  const [captchaToken, setCaptchaToken] = useState<string>();
+  const captcha = useRef<HCaptcha>(null);
+  const needsCaptcha = isHcaptchaConfigured();
+  const hcaptchaSiteKey = getHcaptchaSiteKey();
 
   const nextRaw = searchParams.get("next") ?? "/dashboard";
   const next = isSafeRelativePath(nextRaw) ? nextRaw : "/dashboard";
@@ -71,6 +82,10 @@ function SignUpForm() {
       setError(supabaseConfigErrorMessage());
       return;
     }
+    if (needsCaptcha && !captchaToken) {
+      setError("Complete the captcha to sign up.");
+      return;
+    }
 
     setBusy(true);
     try {
@@ -83,8 +98,11 @@ function SignUpForm() {
             display_name: displayName,
             username: displayName,
           },
+          captchaToken,
         },
       });
+      resetHcaptcha(captcha.current);
+      setCaptchaToken(undefined);
       if (signUpError) {
         throw signUpError;
       }
@@ -100,6 +118,8 @@ function SignUpForm() {
       // Email confirmation may be required depending on project settings.
       setInfo("Account created. Check your email to confirm, then sign in.");
     } catch (err) {
+      resetHcaptcha(captcha.current);
+      setCaptchaToken(undefined);
       setError(err instanceof Error ? err.message : "Could not sign up.");
     } finally {
       setBusy(false);
@@ -175,6 +195,21 @@ function SignUpForm() {
               </Link>
             </div>
 
+            {needsCaptcha ? (
+              <div className="flex justify-center">
+                <HCaptcha
+                  onExpire={() => {
+                    setCaptchaToken(undefined);
+                  }}
+                  onVerify={(token) => {
+                    setCaptchaToken(token);
+                  }}
+                  ref={captcha}
+                  sitekey={hcaptchaSiteKey}
+                />
+              </div>
+            ) : null}
+
             {error ? (
               <p className="text-sm" style={{ color: FIFA_COLORS.danger }}>
                 {error}
@@ -188,7 +223,7 @@ function SignUpForm() {
 
             <FifaButton
               className="w-full"
-              disabled={busy}
+              disabled={busy || (needsCaptcha && !captchaToken)}
               type="submit"
               variant="solid"
             >
