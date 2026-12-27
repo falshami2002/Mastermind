@@ -390,11 +390,8 @@ function DashboardContent() {
     if (!(canPlay && lobbyIdForMatch) || activeMatchId) {
       return;
     }
-    // Host start wakes the other seat through lobby broadcast + status refresh.
-    // Keep a slow check only while a match is actually starting.
-    if (lobbyStatusForMatch !== "in_progress") {
-      return;
-    }
+    // Broadcast is the live path. This slow check still finds a started match
+    // if the lobby status refresh fails or stays stale.
     let cancelled = false;
     const checkActiveMatch = () => {
       if (document.visibilityState === "hidden") {
@@ -407,7 +404,7 @@ function DashboardContent() {
           }
         })
         .catch(() => {
-          /* lobby refresh will retry */
+          /* next slow check will retry */
         });
     };
     const timer = window.setInterval(checkActiveMatch, 15_000);
@@ -415,7 +412,7 @@ function DashboardContent() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [activeMatchId, canPlay, lobbyIdForMatch, lobbyStatusForMatch]);
+  }, [activeMatchId, canPlay, lobbyIdForMatch]);
 
   const refreshMatchmakingStatus = useCallback(async () => {
     if (!(canPlay && queueWaiting && !activeLobby)) {
