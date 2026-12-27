@@ -6,6 +6,8 @@ import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 
 type StreamRow = {
+  question_index?: number;
+  match_version?: number;
   visible_prompt?: string;
   visible_crests?: string[];
   stream_complete?: boolean;

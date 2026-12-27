@@ -38,13 +38,7 @@ export function useLobbyRealtime({
   const refreshRef = useRef<() => Promise<void>>(async () => {});
   const channelRef = useRef<RealtimeChannel | null>(null);
 
-  useEffect(() => {
-    setLobby(initialLobby);
-    setPlayers(initialLobby?.players ?? []);
-  }, [initialLobby]);
-
-  const notifyLobby = useCallback(() => {
-    const channel = channelRef.current;
+  const sendLobbyRefresh = useCallback((channel: RealtimeChannel | null) => {
     if (!channel) {
       return;
     }
@@ -54,6 +48,15 @@ export function useLobbyRealtime({
       payload: { at: Date.now() },
     });
   }, []);
+
+  useEffect(() => {
+    setLobby(initialLobby);
+    setPlayers(initialLobby?.players ?? []);
+  }, [initialLobby]);
+
+  const notifyLobby = useCallback(() => {
+    sendLobbyRefresh(channelRef.current);
+  }, [sendLobbyRefresh]);
 
   useEffect(() => {
     if (!(enabled && lobbyId && lobbyCode)) {
@@ -128,6 +131,8 @@ export function useLobbyRealtime({
           } else if (status === "SUBSCRIBED") {
             setError(null);
             void refreshForLobby();
+            // Joiner is not subscribed until this render; announce the seat now.
+            sendLobbyRefresh(channel);
           }
         });
       channelRef.current = channel;
@@ -153,7 +158,7 @@ export function useLobbyRealtime({
         void createBrowserSupabaseClient().removeChannel(channel);
       }
     };
-  }, [enabled, lobbyCode, lobbyId]);
+  }, [enabled, lobbyCode, lobbyId, sendLobbyRefresh]);
 
   const refresh = useCallback(async () => {
     await refreshRef.current();

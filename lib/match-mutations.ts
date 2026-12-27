@@ -42,7 +42,7 @@ export class MatchMutationError extends Error {
 }
 
 const STREAM_TABLE_MISSING_RE =
-  /match_live_stream|schema cache|does not exist/iu;
+  /match_live_stream|publish_match_live_stream|schema cache|does not exist|could not find/iu;
 
 function admin() {
   return createServerSupabaseClient();
@@ -59,19 +59,16 @@ function asPublic(data: unknown): MatchPublic {
 
 async function publishLiveStream(match: MatchPublic): Promise<void> {
   // `match` must already be sanitized so this row never carries future words/clubs.
-  const { error } = await admin()
-    .from("match_live_stream")
-    .upsert(
-      {
-        match_id: match.id,
-        visible_prompt: match.prompt_text,
-        visible_crests: match.prompt_payload.crests ?? [],
-        stream_complete: Boolean(match.prompt_payload.stream_complete),
-        revealed: match.prompt_payload.revealed ?? 0,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "match_id" }
-    );
+  const { error } = await admin().rpc("publish_match_live_stream", {
+    p_match_id: match.id,
+    p_question_index: match.question_index,
+    p_phase: match.phase,
+    p_match_version: match.version,
+    p_visible_prompt: match.prompt_text,
+    p_visible_crests: match.prompt_payload.crests ?? [],
+    p_stream_complete: Boolean(match.prompt_payload.stream_complete),
+    p_revealed: match.prompt_payload.revealed ?? 0,
+  });
   // Table arrives with match-schema.sql; GET sanitization still holds meanwhile.
   if (error && !STREAM_TABLE_MISSING_RE.test(error.message)) {
     throwMapped(error);

@@ -24,7 +24,7 @@ import {
   revealMatchCrest,
   tickMatchStream,
 } from "@/lib/match-api";
-import { applyLiveStream } from "@/lib/match-public";
+import { applyLiveStream, mergeMatchSnapshot } from "@/lib/match-public";
 import type { MatchPublic } from "@/lib/match-types";
 import { clearLobbyMembership, loadPlayerSession } from "@/lib/player-session";
 
@@ -66,13 +66,14 @@ export function LiveMatchBoard({ initialMatch }: Props) {
   const resolvingTimeoutFor = useRef<string | null>(null);
   const applyMatchSnapshot = useRef((next: MatchPublic) => {
     setMatch((current) => {
-      if (next.version < current.version) {
+      const merged = mergeMatchSnapshot(current, next);
+      if (merged === current) {
         return current;
       }
-      if (turnChanged(current, next)) {
+      if (turnChanged(current, merged)) {
         setAnswer("");
       }
-      return next;
+      return merged;
     });
   });
 
@@ -87,6 +88,8 @@ export function LiveMatchBoard({ initialMatch }: Props) {
 
   const applyStream = useCallback(
     (stream: {
+      question_index?: number;
+      match_version?: number;
       visible_prompt?: string;
       visible_crests?: string[];
       stream_complete?: boolean;
@@ -97,6 +100,8 @@ export function LiveMatchBoard({ initialMatch }: Props) {
       }
       setMatch((current) =>
         applyLiveStream(current, {
+          question_index: stream.question_index ?? current.question_index,
+          match_version: stream.match_version ?? current.version,
           visible_prompt: stream.visible_prompt ?? current.prompt_text,
           visible_crests: Array.isArray(stream.visible_crests)
             ? stream.visible_crests

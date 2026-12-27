@@ -3,6 +3,9 @@ import type { MatchPromptPayload, MatchPublic } from "@/lib/match-types";
 
 export type MatchLiveStream = {
   match_id: string;
+  question_index: number;
+  phase: string;
+  match_version: number;
   visible_prompt: string;
   visible_crests: string[];
   stream_complete: boolean;
@@ -84,6 +87,9 @@ export function liveStreamFromMatch(
   const sanitized = sanitizePublicMatch(match, nowMs);
   return {
     match_id: match.id,
+    question_index: match.question_index,
+    phase: match.phase,
+    match_version: match.version,
     visible_prompt: sanitized.prompt_text,
     visible_crests: sanitized.prompt_payload.crests ?? [],
     stream_complete: Boolean(sanitized.prompt_payload.stream_complete),
@@ -92,34 +98,133 @@ export function liveStreamFromMatch(
   };
 }
 
+function streamBelongsToMatch(
+  match: MatchPublic,
+  stream: Pick<MatchLiveStream, "question_index" | "match_version">
+): boolean {
+  if (
+    typeof stream.question_index === "number" &&
+    stream.question_index !== match.question_index
+  ) {
+    return false;
+  }
+  if (
+    typeof stream.match_version === "number" &&
+    stream.match_version < match.version
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function buzzerPromptAdvances(current: string, next: string): boolean {
+  if (!next) {
+    return false;
+  }
+  if (!current) {
+    return true;
+  }
+  return (
+    next === current ||
+    next.startsWith(`${current} `) ||
+    next.startsWith(current)
+  );
+}
+
 export function applyLiveStream(
   match: MatchPublic,
   stream: Pick<
     MatchLiveStream,
-    "visible_prompt" | "visible_crests" | "stream_complete" | "revealed"
+    | "question_index"
+    | "match_version"
+    | "visible_prompt"
+    | "visible_crests"
+    | "stream_complete"
+    | "revealed"
   >
 ): MatchPublic {
+  if (!streamBelongsToMatch(match, stream)) {
+    return match;
+  }
   if (match.mode === "buzzer") {
+    const nextPrompt = stream.visible_prompt || match.prompt_text;
+    if (!buzzerPromptAdvances(match.prompt_text, nextPrompt)) {
+      return match;
+    }
     return {
       ...match,
-      prompt_text: stream.visible_prompt || match.prompt_text,
+      prompt_text: nextPrompt,
       prompt_payload: {
         ...match.prompt_payload,
-        words: splitPromptWords(stream.visible_prompt || match.prompt_text),
+        words: splitPromptWords(nextPrompt),
         stream_complete: stream.stream_complete,
       },
     };
   }
   if (match.mode === "career-paths") {
+    const currentCrests = match.prompt_payload.crests ?? [];
+    const nextCrests = stream.visible_crests;
+    if (nextCrests.length < currentCrests.length) {
+      return match;
+    }
     return {
       ...match,
       prompt_payload: {
         ...match.prompt_payload,
-        crests: stream.visible_crests,
-        revealed: stream.revealed,
-        stream_complete: stream.stream_complete,
+        crests: nextCrests,
+        revealed: Math.max(stream.revealed, match.prompt_payload.revealed ?? 0),
+        stream_complete:
+          stream.stream_complete || match.prompt_payload.stream_complete,
       },
     };
   }
   return match;
+}
+
+/** Keep a same-version snapshot from rewinding a newer visible prefix. */
+export function mergeMatchSnapshot(
+  current: MatchPublic,
+  next: MatchPublic
+): MatchPublic {
+  if (next.version < current.version) {
+    return current;
+  }
+  if (
+    next.version !== current.version ||
+    next.question_index !== current.question_index ||
+    next.phase !== current.phase
+  ) {
+    return next;
+  }
+  if (
+    current.mode === "buzzer" &&
+    current.prompt_text.length > next.prompt_text.length &&
+    current.prompt_text.startsWith(next.prompt_text)
+  ) {
+    return {
+      ...next,
+      prompt_text: current.prompt_text,
+      prompt_payload: {
+        ...next.prompt_payload,
+        words: current.prompt_payload.words,
+        stream_complete: current.prompt_payload.stream_complete,
+      },
+    };
+  }
+  if (current.mode === "career-paths") {
+    const currentCrests = current.prompt_payload.crests ?? [];
+    const nextCrests = next.prompt_payload.crests ?? [];
+    if (currentCrests.length > nextCrests.length) {
+      return {
+        ...next,
+        prompt_payload: {
+          ...next.prompt_payload,
+          crests: currentCrests,
+          revealed: current.prompt_payload.revealed,
+          stream_complete: current.prompt_payload.stream_complete,
+        },
+      };
+    }
+  }
+  return next;
 }

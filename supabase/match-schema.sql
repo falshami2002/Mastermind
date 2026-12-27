@@ -191,12 +191,22 @@ grant select, insert, update, delete on table public.match_players to service_ro
 -- Full prompt_text and unrevealed crests stay on `matches` (not published).
 create table if not exists public.match_live_stream (
   match_id uuid primary key references public.matches (id) on delete cascade,
+  question_index integer not null default 0,
+  phase text not null default 'open',
+  match_version integer not null default 0,
   visible_prompt text not null default '',
   visible_crests jsonb not null default '[]'::jsonb,
   stream_complete boolean not null default false,
   revealed integer not null default 0,
   updated_at timestamptz not null default now()
 );
+
+alter table public.match_live_stream
+  add column if not exists question_index integer not null default 0;
+alter table public.match_live_stream
+  add column if not exists phase text not null default 'open';
+alter table public.match_live_stream
+  add column if not exists match_version integer not null default 0;
 
 alter table public.match_live_stream replica identity full;
 alter table public.match_live_stream enable row level security;
@@ -772,6 +782,67 @@ grant execute on function public.get_match(uuid, uuid) to service_role;
 grant execute on function public.get_active_match_for_lobby(uuid, uuid) to service_role;
 grant execute on function public.pick_questions(text, integer) to service_role;
 grant execute on function public.load_match_internal(uuid) to service_role;
+
+-- Monotonic public stream write: older ticks cannot replace a newer prefix.
+create or replace function public.publish_match_live_stream(
+  p_match_id uuid,
+  p_question_index integer,
+  p_phase text,
+  p_match_version integer,
+  p_visible_prompt text,
+  p_visible_crests jsonb,
+  p_stream_complete boolean,
+  p_revealed integer
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.match_live_stream (
+    match_id, question_index, phase, match_version,
+    visible_prompt, visible_crests, stream_complete, revealed, updated_at
+  )
+  values (
+    p_match_id, p_question_index, p_phase, p_match_version,
+    coalesce(p_visible_prompt, ''), coalesce(p_visible_crests, '[]'::jsonb),
+    coalesce(p_stream_complete, false), coalesce(p_revealed, 0), now()
+  )
+  on conflict (match_id) do update
+  set question_index = excluded.question_index,
+      phase = excluded.phase,
+      match_version = excluded.match_version,
+      visible_prompt = excluded.visible_prompt,
+      visible_crests = excluded.visible_crests,
+      stream_complete = excluded.stream_complete,
+      revealed = excluded.revealed,
+      updated_at = now()
+  where
+    excluded.question_index > public.match_live_stream.question_index
+    or (
+      excluded.question_index = public.match_live_stream.question_index
+      and excluded.match_version > public.match_live_stream.match_version
+    )
+    or (
+      excluded.question_index = public.match_live_stream.question_index
+      and excluded.match_version = public.match_live_stream.match_version
+      and (
+        length(excluded.visible_prompt) > length(public.match_live_stream.visible_prompt)
+        or jsonb_array_length(excluded.visible_crests)
+          > jsonb_array_length(public.match_live_stream.visible_crests)
+        or (
+          excluded.stream_complete
+          and not public.match_live_stream.stream_complete
+        )
+        or excluded.revealed > public.match_live_stream.revealed
+      )
+    );
+end;
+$$;
+
+revoke all on function public.publish_match_live_stream(uuid, integer, text, integer, text, jsonb, boolean, integer) from public, anon, authenticated;
+grant execute on function public.publish_match_live_stream(uuid, integer, text, integer, text, jsonb, boolean, integer) to service_role;
 
 -- Seed pack (idempotent-ish: only insert when a mode has zero rows).
 do $$

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { applyLiveStream, sanitizePublicMatch } from "@/lib/match-public";
+import {
+  applyLiveStream,
+  mergeMatchSnapshot,
+  sanitizePublicMatch,
+} from "@/lib/match-public";
 import type { MatchPublic } from "@/lib/match-types";
 
 function buzzerOpen(startedAt: string): MatchPublic {
@@ -71,6 +75,8 @@ describe("sanitizePublicMatch", () => {
     const board = applyLiveStream(
       sanitizePublicMatch(buzzerOpen(started), Date.parse(started)),
       {
+        question_index: 0,
+        match_version: 1,
         visible_prompt: "Who scored",
         visible_crests: [],
         stream_complete: false,
@@ -78,5 +84,33 @@ describe("sanitizePublicMatch", () => {
       }
     );
     expect(board.prompt_text).toBe("Who scored");
+  });
+
+  it("ignores a stale stream row from the previous question", () => {
+    const started = "2026-01-01T00:00:00.000Z";
+    const current = {
+      ...sanitizePublicMatch(buzzerOpen(started), Date.parse(started) + 10_000),
+      question_index: 1,
+      prompt_text: "Next question",
+    };
+    const board = applyLiveStream(current, {
+      question_index: 0,
+      match_version: 1,
+      visible_prompt: "Who",
+      visible_crests: [],
+      stream_complete: true,
+      revealed: 0,
+    });
+    expect(board.prompt_text).toBe("Next question");
+  });
+
+  it("does not rewind a same-version buzzer snapshot", () => {
+    const started = "2026-01-01T00:00:00.000Z";
+    const current = sanitizePublicMatch(
+      buzzerOpen(started),
+      Date.parse(started) + 280
+    );
+    const older = sanitizePublicMatch(buzzerOpen(started), Date.parse(started));
+    expect(mergeMatchSnapshot(current, older).prompt_text).toBe("Who scored");
   });
 });

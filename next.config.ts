@@ -6,7 +6,7 @@ const contentSecurityPolicy = [
   "style-src 'self' 'unsafe-inline' https://hcaptcha.com https://*.hcaptcha.com",
   "img-src 'self' data: blob: https://images.unsplash.com https://plus.unsplash.com https://upload.wikimedia.org",
   "font-src 'self' data:",
-  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://hcaptcha.com https://*.hcaptcha.com",
+  "connect-src 'self' https://*.supabase.co wss://*.supabase.co http://127.0.0.1:54321 ws://127.0.0.1:54321 http://localhost:54321 ws://localhost:54321 https://hcaptcha.com https://*.hcaptcha.com",
   "frame-src https://hcaptcha.com https://*.hcaptcha.com https://newassets.hcaptcha.com",
   "frame-ancestors 'none'",
   "base-uri 'self'",

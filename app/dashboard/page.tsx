@@ -706,8 +706,8 @@ function DashboardContent() {
         leaveId = seated?.id;
       }
       if (leaveId) {
-        notifyLobby();
         await leaveLobby(leaveId, session.clientId);
+        notifyLobby();
       }
       const cleared = clearLobbyMembership();
       setSession(cleared);
