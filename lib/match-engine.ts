@@ -7,7 +7,7 @@ import type {
   QuestionBankRow,
 } from "@/lib/match-types";
 
-export const BUZZER_MS_PER_WORD = 280;
+export const BUZZER_MS_PER_WORD = 500;
 /** Extra buzz window after the full Buzzer prompt has streamed. */
 export const BUZZ_WINDOW_MS = 12_000;
 export const CAREER_OPEN_MS = 20_000;

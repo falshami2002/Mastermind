@@ -102,7 +102,7 @@ describe("match engine", () => {
       },
     };
     expect(visibleBuzzerPrompt(match, Date.parse(started))).toBe("Who");
-    expect(visibleBuzzerPrompt(match, Date.parse(started) + 280)).toBe(
+    expect(visibleBuzzerPrompt(match, Date.parse(started) + 500)).toBe(
       "Who scored"
     );
     expect(visibleBuzzerPrompt(match, Date.parse(started) + 10_000)).toBe(

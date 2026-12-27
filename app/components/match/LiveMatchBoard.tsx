@@ -24,6 +24,7 @@ import {
   revealMatchCrest,
   tickMatchStream,
 } from "@/lib/match-api";
+import { BUZZER_MS_PER_WORD } from "@/lib/match-engine";
 import { applyLiveStream, mergeMatchSnapshot } from "@/lib/match-public";
 import type { MatchPublic } from "@/lib/match-types";
 import { clearLobbyMembership, loadPlayerSession } from "@/lib/player-session";
@@ -207,7 +208,7 @@ export function LiveMatchBoard({ initialMatch }: Props) {
     pushStream();
     const timer = window.setInterval(
       pushStream,
-      match.mode === "buzzer" ? 280 : 1000
+      match.mode === "buzzer" ? BUZZER_MS_PER_WORD : 1000
     );
     return () => {
       cancelled = true;
