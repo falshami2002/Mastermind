@@ -12,7 +12,9 @@ import {
   MatchEngineError,
   openAnswerFor,
   questionTotalForMode,
+  toPublicMatch,
 } from "@/lib/match-engine";
+import { sanitizePublicMatch } from "@/lib/match-public";
 import type {
   MatchPlayer,
   MatchPublic,
@@ -39,6 +41,9 @@ export class MatchMutationError extends Error {
   }
 }
 
+const STREAM_TABLE_MISSING_RE =
+  /match_live_stream|schema cache|does not exist/iu;
+
 function admin() {
   return createServerSupabaseClient();
 }
@@ -49,7 +54,28 @@ function throwMapped(error: { message?: string; code?: string }): never {
 }
 
 function asPublic(data: unknown): MatchPublic {
-  return data as MatchPublic;
+  return sanitizePublicMatch(data as MatchPublic);
+}
+
+async function publishLiveStream(match: MatchPublic): Promise<void> {
+  // `match` must already be sanitized so this row never carries future words/clubs.
+  const { error } = await admin()
+    .from("match_live_stream")
+    .upsert(
+      {
+        match_id: match.id,
+        visible_prompt: match.prompt_text,
+        visible_crests: match.prompt_payload.crests ?? [],
+        stream_complete: Boolean(match.prompt_payload.stream_complete),
+        revealed: match.prompt_payload.revealed ?? 0,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "match_id" }
+    );
+  // Table arrives with match-schema.sql; GET sanitization still holds meanwhile.
+  if (error && !STREAM_TABLE_MISSING_RE.test(error.message)) {
+    throwMapped(error);
+  }
 }
 
 async function loadInternal(matchId: string): Promise<MatchRow> {
@@ -108,10 +134,16 @@ async function saveState(
       data && typeof data === "object" && "match" in data
         ? ((data as { match?: MatchPublic }).match ?? undefined)
         : undefined;
-    throw new MatchMutationError(mapped.message, mapped.status, conflictMatch);
+    throw new MatchMutationError(
+      mapped.message,
+      mapped.status,
+      conflictMatch ? asPublic(conflictMatch) : undefined
+    );
   }
 
-  return asPublic(data);
+  const saved = asPublic(data);
+  await publishLiveStream(saved);
+  return saved;
 }
 
 async function pickNextQuestion(
@@ -151,7 +183,9 @@ export async function startMatchForUser(input: {
   if (error) {
     throwMapped(error);
   }
-  return asPublic(data);
+  const match = asPublic(data);
+  await publishLiveStream(match);
+  return match;
 }
 
 export async function getMatchForUser(
@@ -165,7 +199,9 @@ export async function getMatchForUser(
   if (error) {
     throwMapped(error);
   }
-  return asPublic(data);
+  const match = asPublic(data);
+  await publishLiveStream(match);
+  return match;
 }
 
 export async function getActiveMatchForLobby(
@@ -179,7 +215,12 @@ export async function getActiveMatchForLobby(
   if (error) {
     throwMapped(error);
   }
-  return (data as MatchPublic | null) ?? null;
+  if (!data) {
+    return null;
+  }
+  const match = asPublic(data);
+  await publishLiveStream(match);
+  return match;
 }
 
 export async function buzzForUser(input: {
@@ -201,9 +242,15 @@ export async function buzzForUser(input: {
       data && typeof data === "object" && "match" in data
         ? ((data as { match?: MatchPublic }).match ?? undefined)
         : undefined;
-    throw new MatchMutationError(mapped.message, mapped.status, conflictMatch);
+    throw new MatchMutationError(
+      mapped.message,
+      mapped.status,
+      conflictMatch ? asPublic(conflictMatch) : undefined
+    );
   }
-  return asPublic(data);
+  const match = asPublic(data);
+  await publishLiveStream(match);
+  return match;
 }
 
 function rethrowEngine(error: unknown): never {
@@ -398,4 +445,18 @@ export async function resolveTimeoutForUser(input: {
   } catch (error) {
     rethrowEngine(error);
   }
+}
+
+/** Advance the public Buzzer/Career stream from the server clock and full row. */
+export async function tickMatchStreamForUser(input: {
+  userId: string;
+  matchId: string;
+}): Promise<MatchPublic> {
+  const internal = await loadInternal(input.matchId);
+  if (!internal.players.some((player) => player.user_id === input.userId)) {
+    throw new MatchMutationError("You are not in this match.", 403);
+  }
+  const match = sanitizePublicMatch(toPublicMatch(internal, input.userId));
+  await publishLiveStream(match);
+  return match;
 }

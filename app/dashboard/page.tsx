@@ -342,7 +342,7 @@ function DashboardContent() {
     enabled: Boolean(activeLobby?.id && activeLobby.code),
     initialLobby: activeLobby,
   });
-  const { lobby, players, error: realtimeError } = realtime;
+  const { lobby, players, error: realtimeError, notifyLobby } = realtime;
   const realtimeLive = realtime.isConnected;
 
   // Only show roster while we still claim an active membership — avoids
@@ -639,6 +639,7 @@ function DashboardContent() {
       );
       setActiveLobby(next);
       setJoinCode(next.code);
+      notifyLobby();
     } catch (err) {
       setFormError(
         err instanceof Error ? err.message : "Could not create lobby."
@@ -670,6 +671,7 @@ function DashboardContent() {
       );
       setActiveLobby(next);
       setJoinCode(next.code);
+      notifyLobby();
     } catch (err) {
       setFormError(
         err instanceof Error ? err.message : "Could not join lobby."
@@ -704,6 +706,7 @@ function DashboardContent() {
         leaveId = seated?.id;
       }
       if (leaveId) {
+        notifyLobby();
         await leaveLobby(leaveId, session.clientId);
       }
       const cleared = clearLobbyMembership();
@@ -731,6 +734,7 @@ function DashboardContent() {
     try {
       const match = await startMatch(shownLobby.id);
       setActiveMatchId(match.id);
+      notifyLobby();
       router.push(`/match/${match.id}`);
     } catch (err) {
       setFormError(
@@ -831,6 +835,7 @@ function DashboardContent() {
     try {
       const next = await castModeVote(shownLobby.id, selectedMode);
       setActiveLobby(next);
+      notifyLobby();
     } catch (err) {
       setFormError(
         err instanceof Error ? err.message : "Could not save mode vote."
@@ -854,6 +859,7 @@ function DashboardContent() {
       const next = await setSeriesModes(shownLobby.id, playlistDraft);
       setActiveLobby(next);
       setPlaylistDraft(parseSeriesModes(next.queued_modes));
+      notifyLobby();
     } catch (err) {
       setFormError(
         err instanceof Error ? err.message : "Could not save series modes."

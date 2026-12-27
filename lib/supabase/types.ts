@@ -97,6 +97,33 @@ export type Database = {
           },
         ];
       };
+      match_live_stream: {
+        Row: {
+          match_id: string;
+          visible_prompt: string;
+          visible_crests: string[];
+          stream_complete: boolean;
+          revealed: number;
+          updated_at: string;
+        };
+        Insert: {
+          match_id: string;
+          visible_prompt?: string;
+          visible_crests?: string[];
+          stream_complete?: boolean;
+          revealed?: number;
+          updated_at?: string;
+        };
+        Update: {
+          match_id?: string;
+          visible_prompt?: string;
+          visible_crests?: string[];
+          stream_complete?: boolean;
+          revealed?: number;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {

@@ -15,10 +15,13 @@ type Options = {
   initialLobby?: LobbyWithPlayers | null;
 };
 
+/** Safety net if a lobby broadcast is missed. */
+const FALLBACK_POLL_MS = 4000;
+
 /**
- * Subscribes to lobby changes via Realtime, then refreshes through GET /api/lobby/:code.
- * Avoids browser PostgREST `.from()` so live updates still work when client Data API
- * access is locked down (server service-role reads remain required).
+ * Lobby wakes use Realtime broadcast, then refresh through GET /api/lobby/:code.
+ * We do not subscribe to lobby_players postgres_changes: those WAL rows still
+ * carry client_id / user_id.
  */
 export function useLobbyRealtime({
   lobbyId,
@@ -33,15 +36,29 @@ export function useLobbyRealtime({
   const [isConnected, setIsConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const refreshRef = useRef<() => Promise<void>>(async () => {});
+  const channelRef = useRef<RealtimeChannel | null>(null);
 
   useEffect(() => {
     setLobby(initialLobby);
     setPlayers(initialLobby?.players ?? []);
   }, [initialLobby]);
 
+  const notifyLobby = useCallback(() => {
+    const channel = channelRef.current;
+    if (!channel) {
+      return;
+    }
+    void channel.send({
+      type: "broadcast",
+      event: "lobby_refresh",
+      payload: { at: Date.now() },
+    });
+  }, []);
+
   useEffect(() => {
     if (!(enabled && lobbyId && lobbyCode)) {
       refreshRef.current = async () => {};
+      channelRef.current = null;
       setIsConnected(false);
       setLobby(null);
       setPlayers([]);
@@ -60,6 +77,7 @@ export function useLobbyRealtime({
     let channel: RealtimeChannel | null = null;
     let cancelled = false;
     let generation = 0;
+    let fallbackId = 0;
 
     const refreshForLobby = async () => {
       if (cancelled) {
@@ -92,35 +110,14 @@ export function useLobbyRealtime({
 
       const supabase = createBrowserSupabaseClient();
       channel = supabase
-        .channel(`lobby:${subscribedLobbyId}`)
-        .on(
-          "postgres_changes",
-          {
-            event: "*",
-            schema: "public",
-            table: "lobby_players",
-            filter: `lobby_id=eq.${subscribedLobbyId}`,
-          },
-          () => {
-            if (!cancelled) {
-              void refreshForLobby();
-            }
+        .channel(`lobby:${subscribedLobbyId}`, {
+          config: { broadcast: { self: false } },
+        })
+        .on("broadcast", { event: "lobby_refresh" }, () => {
+          if (!cancelled) {
+            void refreshForLobby();
           }
-        )
-        .on(
-          "postgres_changes",
-          {
-            event: "*",
-            schema: "public",
-            table: "lobbies",
-            filter: `id=eq.${subscribedLobbyId}`,
-          },
-          () => {
-            if (!cancelled) {
-              void refreshForLobby();
-            }
-          }
-        )
+        })
         .subscribe((status) => {
           if (cancelled) {
             return;
@@ -128,8 +125,15 @@ export function useLobbyRealtime({
           setIsConnected(status === "SUBSCRIBED");
           if (status === "CHANNEL_ERROR") {
             setError("Realtime subscription failed.");
+          } else if (status === "SUBSCRIBED") {
+            setError(null);
+            void refreshForLobby();
           }
         });
+      channelRef.current = channel;
+      fallbackId = window.setInterval(() => {
+        void refreshForLobby();
+      }, FALLBACK_POLL_MS);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to connect to Realtime."
@@ -141,6 +145,10 @@ export function useLobbyRealtime({
       cancelled = true;
       generation += 1;
       refreshRef.current = async () => {};
+      channelRef.current = null;
+      if (fallbackId) {
+        window.clearInterval(fallbackId);
+      }
       if (channel) {
         void createBrowserSupabaseClient().removeChannel(channel);
       }
@@ -151,5 +159,5 @@ export function useLobbyRealtime({
     await refreshRef.current();
   }, []);
 
-  return { lobby, players, isConnected, error, refresh };
+  return { lobby, players, isConnected, error, refresh, notifyLobby };
 }

@@ -3,6 +3,7 @@ import { ensureDisplayName } from "@/lib/display-names";
 import { normalizeLobbyCode } from "@/lib/lobbies";
 import { joinLobbyForUser, LobbyMutationError } from "@/lib/lobby-mutations";
 import { isUuid } from "@/lib/player-session";
+import { clientIp, rateLimitResponse, takeRateLimit } from "@/lib/rate-limit";
 import {
   isSupabaseConfigured,
   supabaseConfigErrorMessage,
@@ -18,6 +19,10 @@ type JoinLobbyBody = {
 };
 
 export async function POST(request: Request) {
+  const limited = takeRateLimit(`join-lobby:${clientIp(request)}`, 20, 60_000);
+  if (!limited.ok) {
+    return rateLimitResponse(limited.retryAfterSec);
+  }
   if (!isSupabaseConfigured()) {
     return NextResponse.json(
       { error: supabaseConfigErrorMessage() },

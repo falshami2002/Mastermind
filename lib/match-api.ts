@@ -48,6 +48,13 @@ export function getMatch(matchId: string) {
   return readMatch(`/api/match/${encodeURIComponent(matchId)}`);
 }
 
+export function tickMatchStream(matchId: string) {
+  return readMatch(`/api/match/${encodeURIComponent(matchId)}/stream`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
 export async function getActiveMatchForLobby(
   lobbyId: string
 ): Promise<MatchPublic | null> {

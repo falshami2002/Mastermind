@@ -22,8 +22,9 @@ import {
   raiseMatchBid,
   resolveMatchTimeout,
   revealMatchCrest,
+  tickMatchStream,
 } from "@/lib/match-api";
-import { visibleBuzzerPrompt } from "@/lib/match-engine";
+import { applyLiveStream } from "@/lib/match-public";
 import type { MatchPublic } from "@/lib/match-types";
 import { clearLobbyMembership, loadPlayerSession } from "@/lib/player-session";
 
@@ -84,10 +85,35 @@ export function LiveMatchBoard({ initialMatch }: Props) {
     }
   }, [match.id]);
 
+  const applyStream = useCallback(
+    (stream: {
+      visible_prompt?: string;
+      visible_crests?: string[];
+      stream_complete?: boolean;
+      revealed?: number;
+    }) => {
+      if (!(stream.visible_prompt || stream.visible_crests)) {
+        return;
+      }
+      setMatch((current) =>
+        applyLiveStream(current, {
+          visible_prompt: stream.visible_prompt ?? current.prompt_text,
+          visible_crests: Array.isArray(stream.visible_crests)
+            ? stream.visible_crests
+            : (current.prompt_payload.crests ?? []),
+          stream_complete: Boolean(stream.stream_complete),
+          revealed: stream.revealed ?? current.prompt_payload.revealed ?? 0,
+        })
+      );
+    },
+    []
+  );
+
   const { isConnected, notifyPeers } = useMatchRealtime({
     matchId: match.id,
     enabled: match.status === "active",
     onRefresh: refreshFromServer,
+    onStream: applyStream,
   });
 
   // After full time, follow the lobby into the next series match.
@@ -147,6 +173,48 @@ export function LiveMatchBoard({ initialMatch }: Props) {
       window.clearInterval(timer);
     };
   }, [match.status, match.mode, match.phase_ends_at]);
+
+  // Drive the public stream from the server clock; Realtime fans each new
+  // word/club out to the other seat. GET/tick responses are already sanitized.
+  useEffect(() => {
+    if (
+      match.status !== "active" ||
+      match.prompt_payload.stream_complete ||
+      (match.mode !== "buzzer" && match.mode !== "career-paths")
+    ) {
+      return;
+    }
+    if (match.mode === "buzzer" && match.phase !== "open") {
+      return;
+    }
+    let cancelled = false;
+    const pushStream = () => {
+      void tickMatchStream(match.id)
+        .then((next) => {
+          if (!cancelled) {
+            applyMatchSnapshot.current(next);
+          }
+        })
+        .catch(() => {
+          /* clock tick will retry */
+        });
+    };
+    pushStream();
+    const timer = window.setInterval(
+      pushStream,
+      match.mode === "buzzer" ? 280 : 1000
+    );
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [
+    match.id,
+    match.mode,
+    match.phase,
+    match.prompt_payload.stream_complete,
+    match.status,
+  ]);
 
   useEffect(() => {
     if (
@@ -226,11 +294,7 @@ export function LiveMatchBoard({ initialMatch }: Props) {
     (match.prompt_payload.passes?.[youId ?? ""] ?? 0) > 0;
 
   const crests = match.prompt_payload.crests ?? [];
-  const revealed = match.prompt_payload.revealed ?? 0;
-  const promptDisplay =
-    match.mode === "buzzer"
-      ? visibleBuzzerPrompt(match, nowMs)
-      : match.prompt_text;
+  const promptDisplay = match.prompt_text;
   const timerSeconds = secondsLeft(match.phase_ends_at, nowMs);
 
   const scoreline = useMemo(
@@ -316,7 +380,7 @@ export function LiveMatchBoard({ initialMatch }: Props) {
               {promptDisplay}
               {match.mode === "buzzer" &&
               match.phase === "open" &&
-              promptDisplay.length < match.prompt_text.length ? (
+              !match.prompt_payload.stream_complete ? (
                 <span className="ml-1 inline-block animate-pulse text-white/35">
                   …
                 </span>
@@ -325,7 +389,7 @@ export function LiveMatchBoard({ initialMatch }: Props) {
 
             {match.mode === "career-paths" ? (
               <div className="mt-5 flex flex-wrap gap-2">
-                {crests.slice(0, revealed + 1).map((crest) => (
+                {crests.map((crest) => (
                   <span
                     className="border border-white/20 bg-[#141820] px-3 py-2 text-xs font-semibold tracking-[0.12em] text-white uppercase"
                     key={crest}

@@ -187,6 +187,40 @@ revoke all on table public.match_players from anon, authenticated;
 grant select on table public.match_players to authenticated;
 grant select, insert, update, delete on table public.match_players to service_role;
 
+-- Public stream of currently visible Buzzer words / Career clubs.
+-- Full prompt_text and unrevealed crests stay on `matches` (not published).
+create table if not exists public.match_live_stream (
+  match_id uuid primary key references public.matches (id) on delete cascade,
+  visible_prompt text not null default '',
+  visible_crests jsonb not null default '[]'::jsonb,
+  stream_complete boolean not null default false,
+  revealed integer not null default 0,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.match_live_stream replica identity full;
+alter table public.match_live_stream enable row level security;
+
+drop policy if exists "match_live_stream_select_seated" on public.match_live_stream;
+create policy "match_live_stream_select_seated" on public.match_live_stream
+  for select
+  to authenticated
+  using (public.is_match_participant(match_id));
+
+revoke all on table public.match_live_stream from anon, authenticated;
+grant select on table public.match_live_stream to authenticated;
+grant select, insert, update, delete on table public.match_live_stream to service_role;
+
+do $$
+begin
+  begin
+    alter publication supabase_realtime add table public.match_live_stream;
+  exception
+    when duplicate_object then null;
+  end;
+end;
+$$;
+
 alter table public.matches enable row level security;
 revoke all on table public.matches from anon, authenticated;
 grant select, insert, update, delete on table public.matches to service_role;

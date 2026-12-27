@@ -152,22 +152,24 @@ create trigger lobby_players_after_delete
   for each row
   execute function public._lobby_players_after_delete();
 
--- DELETE payloads need full rows so Realtime filters on lobby_id still match.
+-- Lobby wakes use Realtime broadcast + API refresh so WAL rows with
+-- client_id / user_id are not published to browsers.
 alter table public.lobbies replica identity full;
 alter table public.lobby_players replica identity full;
 
--- Realtime: add tables to the publication (safe if already present).
 do $$
 begin
   begin
-    alter publication supabase_realtime add table public.lobbies;
+    alter publication supabase_realtime drop table public.lobbies;
   exception
-    when duplicate_object then null;
+    when undefined_object then null;
+    when others then null;
   end;
   begin
-    alter publication supabase_realtime add table public.lobby_players;
+    alter publication supabase_realtime drop table public.lobby_players;
   exception
-    when duplicate_object then null;
+    when undefined_object then null;
+    when others then null;
   end;
 end $$;
 

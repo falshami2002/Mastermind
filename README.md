@@ -10,7 +10,7 @@ FIFA-inspired Next.js front end with Supabase-backed lobbies (replacing the earl
 - Mode catalogue UI at `/modes` (Lies, Buzzer, What Do You Know, 20 Questions, Career Paths)
 - Profile / form at `/profile` (Supabase `player_stats` for signed-in users; guests keep no W/L)
 - Match engine (1v1 start / buzz / answer / advance) via Next.js + service-role RPCs
-- Live match boards wake over Supabase Realtime (broadcast + `match_players`), then refresh via `GET /api/match/:id`
+- Live match boards wake over Supabase Realtime (broadcast + `match_players` + sanitized `match_live_stream`), then refresh via `GET /api/match/:id`. Buzzer words and Career clubs are streamed one at a time; future prompt text stays on the server.
 
 ## Setup
 
@@ -74,4 +74,5 @@ Mutations require a signed-in Supabase Auth cookie session (`401` otherwise) and
 - `POST /api/match/:id/bid` `{ "action": "raise" | "challenge" | "prove" }` (Lies)
 - `POST /api/match/:id/pass` (What Do You Know)
 - `POST /api/match/:id/timeout` (expires timed phases)
+- `POST /api/match/:id/stream` (advance the public Buzzer/Career stream)
 - `GET /api/profile/stats` (signed-in W/L, form, mode splits)

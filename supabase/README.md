@@ -6,8 +6,8 @@ Local CLI config (`config.jsonc`) for Supabase CLI v3+, plus the hand-maintained
 
 Create a free project at [supabase.com](https://supabase.com), then in the SQL editor run **in order**:
 
-1. `schema.sql` — lobbies, players, RLS, Realtime publication for lobbies
-2. `match-schema.sql` — matches / seats (keeps `matches` **out** of Realtime; publishes `match_players`)
+1. `schema.sql` — lobbies, players, RLS (lobby wakes use Realtime broadcast, not `lobby_players` WAL)
+2. `match-schema.sql` — matches / seats (keeps `matches` **out** of Realtime; publishes `match_players` and sanitized `match_live_stream`)
 3. `profile-schema.sql` — `player_stats` W/L
 4. `matchmaking-schema.sql` — shared queue, mode votes / playlists, sudden death
 
