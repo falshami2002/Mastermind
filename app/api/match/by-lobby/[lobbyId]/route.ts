@@ -6,8 +6,8 @@ export const runtime = "nodejs";
 
 type Params = { params: Promise<{ lobbyId: string }> };
 
-export function GET(_request: Request, { params }: Params) {
-  return withMatchAuth(async (userId) => {
+export function GET(request: Request, { params }: Params) {
+  return withMatchAuth(request, async (userId) => {
     const { lobbyId } = await params;
     const match = await getActiveMatchForLobby(userId, lobbyId);
     return NextResponse.json({ match });

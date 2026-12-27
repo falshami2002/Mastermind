@@ -10,7 +10,7 @@ FIFA-inspired Next.js front end with Supabase-backed lobbies (replacing the earl
 - Mode catalogue UI at `/modes` (Lies, Buzzer, What Do You Know, 20 Questions, Career Paths)
 - Profile / form at `/profile` (Supabase `player_stats` for signed-in users; guests keep no W/L)
 - Match engine (1v1 start / buzz / answer / advance) via Next.js + service-role RPCs
-- Live match boards wake over Supabase Realtime (broadcast + `match_players` + sanitized `match_live_stream`), then refresh via `GET /api/match/:id`. Buzzer words and Career clubs are streamed one at a time; future prompt text stays on the server.
+- Live match boards wake over Supabase Realtime (broadcast + `match_players` + sanitized `match_live_stream`), then refresh via `GET /api/match/:id`. A Netlify background function publishes Buzzer words on the server clock; Career clubs publish when a player reveals. Future prompt text stays on the server.
 
 ## Setup
 
@@ -51,7 +51,7 @@ Auth: enable Email + Anonymous providers, then use `/signup` and `/login` when y
 
 ### Match Realtime
 
-Live boards subscribe to a `match:<id>` channel: peers broadcast a refresh wake after actions, and `match_players` postgres_changes cover leave/score. The client then calls `GET /api/match/:id` for a sanitized snapshot — `matches` is **not** in the Realtime publication (it still stores `answer_key`). Re-run `supabase/match-schema.sql` after pull so seat RLS + publication stay in sync.
+Live boards subscribe to a `match:<id>` channel: peers broadcast a refresh wake after actions, and `match_players` postgres_changes cover leave/score. The client then calls `GET /api/match/:id` for a sanitized snapshot — `matches` is **not** in the Realtime publication (it still stores `answer_key`). When a Buzzer question opens, the server starts `buzzer-stream-background`, which writes each newly visible prefix to `match_live_stream`. Re-run `supabase/match-schema.sql` after pull so seat RLS + publication stay in sync.
 
 ## API
 
@@ -74,5 +74,5 @@ Mutations require a signed-in Supabase Auth cookie session (`401` otherwise) and
 - `POST /api/match/:id/bid` `{ "action": "raise" | "challenge" | "prove" }` (Lies)
 - `POST /api/match/:id/pass` (What Do You Know)
 - `POST /api/match/:id/timeout` (expires timed phases)
-- `POST /api/match/:id/stream` (advance the public Buzzer/Career stream)
+- `POST /api/match/:id/stream` (Career stream, and a Buzzer stall fallback if the background clock misses a word)
 - `GET /api/profile/stats` (signed-in W/L, form, mode splits)

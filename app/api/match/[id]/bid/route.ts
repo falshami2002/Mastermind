@@ -13,7 +13,7 @@ type Params = { params: Promise<{ id: string }> };
 type Body = { action?: "raise" | "challenge" | "prove" };
 
 export function POST(request: Request, { params }: Params) {
-  return withMatchAuth(async (userId) => {
+  return withMatchAuth(request, async (userId) => {
     const { id } = await params;
     let body: Body = {};
     try {

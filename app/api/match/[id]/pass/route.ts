@@ -6,8 +6,8 @@ export const runtime = "nodejs";
 
 type Params = { params: Promise<{ id: string }> };
 
-export function POST(_request: Request, { params }: Params) {
-  return withMatchAuth(async (userId) => {
+export function POST(request: Request, { params }: Params) {
+  return withMatchAuth(request, async (userId) => {
     const { id } = await params;
     const match = await usePassForUser({ userId, matchId: id });
     return NextResponse.json({ match });

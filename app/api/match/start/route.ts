@@ -11,7 +11,7 @@ type Body = {
 };
 
 export function POST(request: Request) {
-  return withMatchAuth(async (userId) => {
+  return withMatchAuth(request, async (userId) => {
     let body: Body;
     try {
       body = (await request.json()) as Body;
