@@ -108,7 +108,7 @@ describe("sanitizePublicMatch", () => {
     const started = "2026-01-01T00:00:00.000Z";
     const current = sanitizePublicMatch(
       buzzerOpen(started),
-      Date.parse(started) + 280
+      Date.parse(started) + 500
     );
     const older = sanitizePublicMatch(buzzerOpen(started), Date.parse(started));
     expect(mergeMatchSnapshot(current, older).prompt_text).toBe("Who scored");

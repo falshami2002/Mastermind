@@ -460,7 +460,7 @@ begin
           greatest(
             1,
             coalesce(array_length(string_to_array(trim(both from prompt_text), ' '), 1), 1)
-          ) * 280 + 12000
+          ) * 500 + 12000
         ) * interval '1 millisecond'
     where id = v_match.id
     returning * into v_match;
