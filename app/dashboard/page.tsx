@@ -515,7 +515,7 @@ function DashboardContent() {
     if (!shownLobby) {
       return "";
     }
-    return `${roster.length}/${shownLobby.max_players}`;
+    return `${roster.length}/${Math.min(shownLobby.max_players, 2)}`;
   }, [roster.length, shownLobby]);
 
   function persistName(name: string) {

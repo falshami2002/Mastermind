@@ -391,6 +391,9 @@ export function revealNextCrest(match: MatchRow): MatchRow {
       ...match.prompt_payload,
       revealed: nextRevealed,
     },
+    // Active reveals keep the buzz window alive; idle open still times out.
+    phase_ends_at:
+      match.phase === "open" ? endsAt(CAREER_OPEN_MS) : match.phase_ends_at,
     updated_at: new Date().toISOString(),
   };
 }

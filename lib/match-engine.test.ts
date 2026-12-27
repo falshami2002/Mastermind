@@ -9,6 +9,7 @@ import {
   openAnswerFor,
   raiseBid,
   resolvePhaseTimeout,
+  revealNextCrest,
   splitPromptWords,
   startProve,
   submitAnswer,
@@ -173,6 +174,15 @@ describe("match engine", () => {
     expect(match.prompt_payload.revealed).toBe(0);
     expect(match.phase).toBe("open");
     expect(match.phase_ends_at).toBeTruthy();
+    const shortened = new Date(Date.now() + 1000).toISOString();
+    const revealed = revealNextCrest({
+      ...match,
+      phase_ends_at: shortened,
+    });
+    expect(revealed.prompt_payload.revealed).toBe(1);
+    expect(Date.parse(revealed.phase_ends_at ?? "")).toBeGreaterThan(
+      Date.parse(shortened)
+    );
   });
 
   it("times out unanswered buzzer turns into a steal", () => {

@@ -432,13 +432,23 @@ export function LiveMatchBoard({ initialMatch }: Props) {
               </FifaButton>
             ) : null}
 
-            {youId ? (
+            {youId && match.status === "active" ? (
               <FifaButton
                 disabled={busy}
                 onClick={() => void onLeaveMatch()}
                 variant="ghost"
               >
                 {busy ? "Working…" : "Leave match"}
+              </FifaButton>
+            ) : null}
+
+            {youId && match.status === "finished" ? (
+              <FifaButton
+                disabled={busy}
+                onClick={() => router.push("/dashboard")}
+                variant="ghost"
+              >
+                Back to lobby
               </FifaButton>
             ) : null}
           </div>
