@@ -261,6 +261,12 @@ revoke all on function public.get_player_stats(uuid)
 
 grant execute on function public.apply_finished_match_stats(uuid, uuid) to service_role;
 grant execute on function public.get_player_stats(uuid) to service_role;
+grant execute on function public._apply_one_match_result(uuid, text, text, text) to service_role;
 
 alter table public.player_stats enable row level security;
 alter table public.match_stat_awards enable row level security;
+
+revoke all on table public.player_stats from public, anon, authenticated;
+revoke all on table public.match_stat_awards from public, anon, authenticated;
+grant select, insert, update, delete on table public.player_stats to service_role;
+grant select, insert, update, delete on table public.match_stat_awards to service_role;

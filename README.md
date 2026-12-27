@@ -47,7 +47,7 @@ Auth: enable Email + Anonymous providers, then use `/signup` and `/login` when y
 
 ### Data API (PostgREST)
 
-**Keep the Supabase Data API enabled.** Server routes call `.rpc()` / `.from()` with `SUPABASE_SERVICE_ROLE_KEY` through PostgREST. Turning the Data API fully off breaks lobbies (Auth can still work). Lock down by keeping mutation RPCs **service_role only** (already in `schema.sql`). Browser lobby refresh uses `GET /api/lobby/:code`, not client `.from()`.
+**Keep the Supabase Data API enabled.** Server routes call `.rpc()` / `.from()` with `SUPABASE_SERVICE_ROLE_KEY` through PostgREST. Turning the Data API fully off breaks lobbies (Auth can still work). Lock down with RLS + grants: `anon` has no table access; `authenticated` may `SELECT` only seated match/queue rows needed for Realtime wakes; mutation RPCs stay **service_role only**. Browser lobby refresh uses `GET /api/lobby/:code`, not client `.from()`.
 
 ### Match Realtime
 

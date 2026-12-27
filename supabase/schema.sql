@@ -7,6 +7,23 @@
 
 create extension if not exists "pgcrypto";
 
+-- Data API stays on for service-role PostgREST. New public objects must not
+-- auto-grant to anon/authenticated; each table/function grants explicitly.
+-- PUBLIC EXECUTE on functions is a global Postgres default, so revoke it
+-- without IN SCHEMA. Per-schema REVOKE cannot remove a global grant.
+alter default privileges for role postgres
+  revoke execute on functions from public;
+alter default privileges for role postgres in schema public
+  revoke all on tables from anon, authenticated;
+alter default privileges for role postgres in schema public
+  revoke all on functions from anon, authenticated;
+alter default privileges for role postgres in schema public
+  revoke all on sequences from anon, authenticated;
+alter default privileges for role postgres in schema public
+  grant select, insert, update, delete on tables to service_role;
+alter default privileges for role postgres in schema public
+  grant execute on functions to service_role;
+
 -- Friend lobbies are 1v1.
 alter table if exists public.lobbies
   alter column max_players set default 2;
@@ -173,13 +190,34 @@ begin
   end;
 end $$;
 
--- Public SELECT only. Mutations go through auth-gated security-definer RPCs.
+-- Seated SELECT policies stay as defense in depth. Lobby wakes are broadcast-only,
+-- so client roles get no table grants; Next.js reads with the service role.
 alter table public.lobbies enable row level security;
 alter table public.lobby_players enable row level security;
 
+create or replace function public.is_lobby_member(p_lobby_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.lobby_players
+    where lobby_id = p_lobby_id
+      and user_id = auth.uid()
+  );
+$$;
+
+revoke all on function public.is_lobby_member(uuid) from public, anon;
+grant execute on function public.is_lobby_member(uuid) to authenticated, service_role;
+
 drop policy if exists "lobbies_select" on public.lobbies;
 create policy "lobbies_select" on public.lobbies
-  for select using (true);
+  for select
+  to authenticated
+  using (public.is_lobby_member(id));
 
 drop policy if exists "lobbies_insert" on public.lobbies;
 drop policy if exists "lobbies_update" on public.lobbies;
@@ -188,17 +226,16 @@ drop policy if exists "lobby_players_insert" on public.lobby_players;
 drop policy if exists "lobby_players_delete" on public.lobby_players;
 
 create policy "lobby_players_select" on public.lobby_players
-  for select using (true);
+  for select
+  to authenticated
+  using (public.is_lobby_member(lobby_id));
 
 -- New Supabase projects do not auto-grant public tables to the Data API roles.
 grant usage on schema public to anon, authenticated, service_role;
 grant select, insert, update, delete on table public.lobbies to service_role;
 grant select, insert, update, delete on table public.lobby_players to service_role;
--- Browser/anon may read lobby state but never client_id; mutations go through RPCs.
-revoke all on table public.lobbies from anon, authenticated;
-revoke all on table public.lobby_players from anon, authenticated;
-grant select on table public.lobbies to anon, authenticated;
-grant select (id, lobby_id, display_name, is_host, joined_at) on table public.lobby_players to anon, authenticated;
+revoke all on table public.lobbies from public, anon, authenticated;
+revoke all on table public.lobby_players from public, anon, authenticated;
 
 create or replace function public._lobby_code(length integer default 6)
 returns text
@@ -637,3 +674,8 @@ revoke all on function public._repair_lobby(uuid) from public, anon, authenticat
 revoke all on function public._lobby_players_after_delete() from public, anon, authenticated;
 revoke all on function public._lobby_code(integer) from public, anon, authenticated;
 revoke all on function public._lobby_payload(public.lobbies, uuid) from public, anon, authenticated;
+grant execute on function public._leave_user_lobbies(uuid, uuid) to service_role;
+grant execute on function public._repair_lobby(uuid) to service_role;
+grant execute on function public._lobby_players_after_delete() to service_role;
+grant execute on function public._lobby_code(integer) to service_role;
+grant execute on function public._lobby_payload(public.lobbies, uuid) to service_role;
