@@ -5,6 +5,7 @@ import {
 } from "@/lib/match-engine";
 import { sanitizePublicMatch } from "@/lib/match-public";
 import type { MatchPlayer, MatchPublic, MatchRow } from "@/lib/match-types";
+import { currentRequestOrigin } from "@/lib/request-origin";
 import { createServiceSupabaseClient } from "@/lib/supabase/admin";
 
 const STREAM_TABLE_MISSING_RE =
@@ -138,12 +139,36 @@ export function runBuzzerStreamLoop(job: BuzzerStreamJob): Promise<void> {
   return publishNextBuzzerPrefix(job, Date.now() + MAX_STREAM_MS);
 }
 
+function allowedStreamOrigin(origin: string): boolean {
+  let host = "";
+  try {
+    ({ host } = new URL(origin));
+  } catch {
+    return false;
+  }
+  const productionHost = process.env.URL ? new URL(process.env.URL).host : "";
+  if (productionHost && host === productionHost) {
+    return true;
+  }
+  const siteName = process.env.SITE_NAME?.trim();
+  if (
+    siteName &&
+    (host === `${siteName}.netlify.app` ||
+      host.endsWith(`--${siteName}.netlify.app`))
+  ) {
+    return true;
+  }
+  return host.startsWith("localhost:") || host.startsWith("127.0.0.1:");
+}
+
 function netlifyFunctionBase(): string | null {
-  const base =
-    process.env.DEPLOY_PRIME_URL?.trim() ||
-    process.env.URL?.trim() ||
-    process.env.DEPLOY_URL?.trim();
-  return base || null;
+  // Request origin is the deploy the player is on. Netlify runtime only
+  // exposes URL, which is the production site, not a preview or branch URL.
+  const requestOrigin = currentRequestOrigin();
+  if (requestOrigin) {
+    return allowedStreamOrigin(requestOrigin) ? requestOrigin : null;
+  }
+  return process.env.URL?.trim() || null;
 }
 
 function shouldInvokeNetlifyFunction(): boolean {
@@ -152,8 +177,7 @@ function shouldInvokeNetlifyFunction(): boolean {
     netlifyFunctionBase() &&
       (process.env.NETLIFY === "true" ||
         process.env.NETLIFY_DEV === "true" ||
-        process.env.SITE_ID ||
-        process.env.DEPLOY_PRIME_URL)
+        process.env.SITE_ID)
   );
 }
 

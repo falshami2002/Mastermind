@@ -16,7 +16,7 @@ export function POST(request: Request, { params }: Params) {
   if (!limited.ok) {
     return Promise.resolve(rateLimitResponse(limited.retryAfterSec));
   }
-  return withMatchAuth(async (userId) => {
+  return withMatchAuth(request, async (userId) => {
     const { id } = await params;
     const match = await tickMatchStreamForUser({ userId, matchId: id });
     return NextResponse.json({ match });
