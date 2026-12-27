@@ -366,7 +366,7 @@ function DashboardContent() {
     void getActiveMatchForLobby(lobbyIdForMatch)
       .then((match) => {
         if (!cancelled) {
-          setActiveMatchId(match?.id ?? null);
+          setActiveMatchId(match?.status === "active" ? match.id : null);
         }
       })
       .catch(() => {
@@ -390,23 +390,32 @@ function DashboardContent() {
     if (!(canPlay && lobbyIdForMatch) || activeMatchId) {
       return;
     }
+    if (lobbyStatusForMatch === "closed") {
+      return;
+    }
+    // Broadcast is the live path. This slow check still finds a started match
+    // if the lobby status refresh fails or stays stale.
     let cancelled = false;
-    const timer = window.setInterval(() => {
+    const checkActiveMatch = () => {
+      if (document.visibilityState === "hidden") {
+        return;
+      }
       void getActiveMatchForLobby(lobbyIdForMatch)
         .then((match) => {
-          if (!cancelled && match?.id) {
+          if (!cancelled && match?.status === "active" && match.id) {
             setActiveMatchId(match.id);
           }
         })
         .catch(() => {
-          /* keep waiting; realtime / restore will retry */
+          /* next slow check will retry */
         });
-    }, 3000);
+    };
+    const timer = window.setInterval(checkActiveMatch, 15_000);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [activeMatchId, canPlay, lobbyIdForMatch]);
+  }, [activeMatchId, canPlay, lobbyIdForMatch, lobbyStatusForMatch]);
 
   const refreshMatchmakingStatus = useCallback(async () => {
     if (!(canPlay && queueWaiting && !activeLobby)) {

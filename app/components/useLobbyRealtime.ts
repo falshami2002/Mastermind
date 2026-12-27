@@ -15,8 +15,8 @@ type Options = {
   initialLobby?: LobbyWithPlayers | null;
 };
 
-/** Safety net if a lobby broadcast is missed. */
-const FALLBACK_POLL_MS = 4000;
+/** Rare safety net. Live roster updates come from Realtime broadcast. */
+const FALLBACK_POLL_MS = 30_000;
 
 /**
  * Lobby wakes use Realtime broadcast, then refresh through GET /api/lobby/:code.
@@ -81,9 +81,10 @@ export function useLobbyRealtime({
     let cancelled = false;
     let generation = 0;
     let fallbackId = 0;
+    let cleanupVisible = () => {};
 
     const refreshForLobby = async () => {
-      if (cancelled) {
+      if (cancelled || document.visibilityState === "hidden") {
         return;
       }
       const myGeneration = ++generation;
@@ -139,6 +140,15 @@ export function useLobbyRealtime({
       fallbackId = window.setInterval(() => {
         void refreshForLobby();
       }, FALLBACK_POLL_MS);
+      const onVisible = () => {
+        if (document.visibilityState === "visible") {
+          void refreshForLobby();
+        }
+      };
+      document.addEventListener("visibilitychange", onVisible);
+      cleanupVisible = () => {
+        document.removeEventListener("visibilitychange", onVisible);
+      };
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to connect to Realtime."
@@ -154,6 +164,7 @@ export function useLobbyRealtime({
       if (fallbackId) {
         window.clearInterval(fallbackId);
       }
+      cleanupVisible();
       if (channel) {
         void createBrowserSupabaseClient().removeChannel(channel);
       }
