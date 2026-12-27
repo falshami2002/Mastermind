@@ -7,11 +7,11 @@ Local CLI config (`config.jsonc`) for Supabase CLI v3+, plus the hand-maintained
 Create a free project at [supabase.com](https://supabase.com), then in the SQL editor run **in order**:
 
 1. `schema.sql` — lobbies, players, RLS (lobby wakes use Realtime broadcast, not `lobby_players` WAL)
-2. `match-schema.sql` — matches / seats (keeps `matches` **out** of Realtime; publishes `match_players` and sanitized `match_live_stream`)
+2. `match-schema.sql` — matches / seats (keeps `matches` **out** of Realtime; publishes `match_players` and sanitized `match_live_stream`; locks `question_bank` so `answer_key` is not readable by `anon` / `authenticated`)
 3. `profile-schema.sql` — `player_stats` W/L
 4. `matchmaking-schema.sql` — shared queue, mode votes / playlists, sudden death
 
-Re-run after pulls that change these files. Friend lobbies are forced to **2** seats (1v1). Keep the **Data API** enabled; mutation RPCs stay **service_role** only.
+Re-run after pulls that change these files. Friend lobbies are forced to **2** seats (1v1). Keep the **Data API** enabled for service-role PostgREST; `anon` has no table grants, and `authenticated` may `SELECT` only seated match/queue rows needed for Realtime. Mutation RPCs stay **service_role** only.
 
 App env (also set these in Netlify → Environment variables):
 

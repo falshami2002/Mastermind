@@ -13,6 +13,11 @@ create table if not exists public.question_bank (
 
 create index if not exists question_bank_mode_idx on public.question_bank (mode);
 
+-- answer_key lives here. Client Data API roles get no table access; match RPCs are security definer.
+alter table public.question_bank enable row level security;
+revoke all on table public.question_bank from public, anon, authenticated;
+grant select, insert, update, delete on table public.question_bank to service_role;
+
 create table if not exists public.matches (
   id uuid primary key default gen_random_uuid(),
   lobby_id uuid not null references public.lobbies (id) on delete cascade,
@@ -183,7 +188,7 @@ create policy "match_players_select_seated" on public.match_players
   to authenticated
   using (public.is_match_participant(match_id));
 
-revoke all on table public.match_players from anon, authenticated;
+revoke all on table public.match_players from public, anon, authenticated;
 grant select on table public.match_players to authenticated;
 grant select, insert, update, delete on table public.match_players to service_role;
 
@@ -217,7 +222,7 @@ create policy "match_live_stream_select_seated" on public.match_live_stream
   to authenticated
   using (public.is_match_participant(match_id));
 
-revoke all on table public.match_live_stream from anon, authenticated;
+revoke all on table public.match_live_stream from public, anon, authenticated;
 grant select on table public.match_live_stream to authenticated;
 grant select, insert, update, delete on table public.match_live_stream to service_role;
 
@@ -232,8 +237,12 @@ end;
 $$;
 
 alter table public.matches enable row level security;
-revoke all on table public.matches from anon, authenticated;
+revoke all on table public.matches from public, anon, authenticated;
 grant select, insert, update, delete on table public.matches to service_role;
+
+alter table public.question_bank enable row level security;
+revoke all on table public.question_bank from public, anon, authenticated;
+grant select, insert, update, delete on table public.question_bank to service_role;
 
 create or replace function public._match_public_payload(
   p_match public.matches,
@@ -782,6 +791,8 @@ grant execute on function public.get_match(uuid, uuid) to service_role;
 grant execute on function public.get_active_match_for_lobby(uuid, uuid) to service_role;
 grant execute on function public.pick_questions(text, integer) to service_role;
 grant execute on function public.load_match_internal(uuid) to service_role;
+grant execute on function public._finish_match_before_player_leave() to service_role;
+grant execute on function public._match_public_payload(public.matches, uuid) to service_role;
 
 -- Monotonic public stream write: older ticks cannot replace a newer prefix.
 create or replace function public.publish_match_live_stream(
