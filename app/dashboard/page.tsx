@@ -380,19 +380,21 @@ function DashboardContent() {
   }, [lobbyIdForMatch, lobbyStatusForMatch, canPlay]);
 
   useEffect(() => {
-    if (activeMatchId) {
+    // Only follow a live match while this dashboard still claims the lobby seat.
+    if (activeMatchId && lobbyIdForMatch) {
       router.replace(`/match/${activeMatchId}`);
     }
-  }, [activeMatchId, router]);
+  }, [activeMatchId, lobbyIdForMatch, router]);
 
   useEffect(() => {
     if (!(canPlay && lobbyIdForMatch) || activeMatchId) {
       return;
     }
+    let cancelled = false;
     const timer = window.setInterval(() => {
       void getActiveMatchForLobby(lobbyIdForMatch)
         .then((match) => {
-          if (match?.id) {
+          if (!cancelled && match?.id) {
             setActiveMatchId(match.id);
           }
         })
@@ -401,6 +403,7 @@ function DashboardContent() {
         });
     }, 3000);
     return () => {
+      cancelled = true;
       window.clearInterval(timer);
     };
   }, [activeMatchId, canPlay, lobbyIdForMatch]);
@@ -706,6 +709,7 @@ function DashboardContent() {
       const cleared = clearLobbyMembership();
       setSession(cleared);
       setActiveLobby(null);
+      setActiveMatchId(null);
       if (codeFromUrl.length >= 4) {
         setJoinCode(codeFromUrl);
       }
