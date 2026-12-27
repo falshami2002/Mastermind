@@ -156,6 +156,9 @@ export function LiveMatchBoard({ initialMatch }: Props) {
       .catch((err) => {
         if (err instanceof MatchApiError && err.match) {
           applyMatchSnapshot.current(err.match);
+        } else {
+          // Timeout rejected (clock skew / extended deadline) — reload server state.
+          void refreshFromServer();
         }
         // Slow retry — avoid posting /timeout on every 100ms tick.
         window.setTimeout(() => {
@@ -164,23 +167,25 @@ export function LiveMatchBoard({ initialMatch }: Props) {
           }
         }, 1000);
       });
-  }, [match.id, match.phase_ends_at, match.status, nowMs, notifyPeers]);
+  }, [
+    match.id,
+    match.phase_ends_at,
+    match.status,
+    nowMs,
+    notifyPeers,
+    refreshFromServer,
+  ]);
 
   const mode = getGameMode(match.mode);
   const youId = match.your_player_id ?? null;
   const isAnswering = Boolean(youId && match.answering_player_id === youId);
-  const timerExpired = Boolean(
-    match.phase_ends_at && Date.parse(match.phase_ends_at) <= nowMs
-  );
   const canBuzz =
     (match.mode === "buzzer" || match.mode === "career-paths") &&
     match.phase === "open" &&
-    match.status === "active" &&
-    !timerExpired;
+    match.status === "active";
   const canReveal =
     match.mode === "career-paths" &&
-    (match.phase === "open" || match.phase === "steal") &&
-    !timerExpired;
+    (match.phase === "open" || match.phase === "steal");
   const canAdvance = match.phase === "between";
   const bid = match.prompt_payload.bid ?? 0;
   const bidderId = match.prompt_payload.bidder_id ?? null;

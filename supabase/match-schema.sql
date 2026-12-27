@@ -500,6 +500,10 @@ begin
     raise exception 'Buzzing is not open right now.' using errcode = 'P0001';
   end if;
 
+  if v_match.phase_ends_at is not null and v_match.phase_ends_at <= now() then
+    raise exception 'Buzz window expired.' using errcode = 'P0001';
+  end if;
+
   if v_match.buzz_player_id is not null then
     raise exception 'Someone already buzzed.' using errcode = 'P0001';
   end if;
