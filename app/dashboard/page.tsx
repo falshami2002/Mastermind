@@ -390,8 +390,16 @@ function DashboardContent() {
     if (!(canPlay && lobbyIdForMatch) || activeMatchId) {
       return;
     }
+    // Host start wakes the other seat through lobby broadcast + status refresh.
+    // Keep a slow check only while a match is actually starting.
+    if (lobbyStatusForMatch !== "in_progress") {
+      return;
+    }
     let cancelled = false;
-    const timer = window.setInterval(() => {
+    const checkActiveMatch = () => {
+      if (document.visibilityState === "hidden") {
+        return;
+      }
       void getActiveMatchForLobby(lobbyIdForMatch)
         .then((match) => {
           if (!cancelled && match?.id) {
@@ -399,14 +407,15 @@ function DashboardContent() {
           }
         })
         .catch(() => {
-          /* keep waiting; realtime / restore will retry */
+          /* lobby refresh will retry */
         });
-    }, 3000);
+    };
+    const timer = window.setInterval(checkActiveMatch, 15_000);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [activeMatchId, canPlay, lobbyIdForMatch]);
+  }, [activeMatchId, canPlay, lobbyIdForMatch, lobbyStatusForMatch]);
 
   const refreshMatchmakingStatus = useCallback(async () => {
     if (!(canPlay && queueWaiting && !activeLobby)) {
