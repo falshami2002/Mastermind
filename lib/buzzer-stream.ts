@@ -139,26 +139,29 @@ export function runBuzzerStreamLoop(job: BuzzerStreamJob): Promise<void> {
   return publishNextBuzzerPrefix(job, Date.now() + MAX_STREAM_MS);
 }
 
+function onNetlifyRuntime(): boolean {
+  return Boolean(
+    process.env.SITE_ID ||
+      process.env.NETLIFY === "true" ||
+      process.env.NETLIFY_DEV === "true"
+  );
+}
+
 function allowedStreamOrigin(origin: string): boolean {
-  let host = "";
   try {
-    ({ host } = new URL(origin));
+    const { protocol, host } = new URL(origin);
+    if (protocol === "https:") {
+      // The request origin is the host Netlify served, including aliases,
+      // www, custom domains, and preview deploys.
+      return Boolean(host);
+    }
+    return (
+      protocol === "http:" &&
+      (host.startsWith("localhost:") || host.startsWith("127.0.0.1:"))
+    );
   } catch {
     return false;
   }
-  const productionHost = process.env.URL ? new URL(process.env.URL).host : "";
-  if (productionHost && host === productionHost) {
-    return true;
-  }
-  const siteName = process.env.SITE_NAME?.trim();
-  if (
-    siteName &&
-    (host === `${siteName}.netlify.app` ||
-      host.endsWith(`--${siteName}.netlify.app`))
-  ) {
-    return true;
-  }
-  return host.startsWith("localhost:") || host.startsWith("127.0.0.1:");
 }
 
 function netlifyFunctionBase(): string | null {
@@ -169,16 +172,6 @@ function netlifyFunctionBase(): string | null {
     return allowedStreamOrigin(requestOrigin) ? requestOrigin : null;
   }
   return process.env.URL?.trim() || null;
-}
-
-function shouldInvokeNetlifyFunction(): boolean {
-  // Netlify injects the site URL and site id into function runtime.
-  return Boolean(
-    netlifyFunctionBase() &&
-      (process.env.NETLIFY === "true" ||
-        process.env.NETLIFY_DEV === "true" ||
-        process.env.SITE_ID)
-  );
 }
 
 async function invokeNetlifyStreamJob(job: BuzzerStreamJob): Promise<boolean> {
@@ -223,7 +216,7 @@ export async function startBuzzerStreamJob(match: MatchPublic): Promise<void> {
     streamStartedAt,
   };
   try {
-    if (shouldInvokeNetlifyFunction()) {
+    if (onNetlifyRuntime()) {
       await invokeNetlifyStreamJob(job);
     } else {
       void runBuzzerStreamLoop(job);
