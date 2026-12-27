@@ -7,13 +7,17 @@
 
 create extension if not exists "pgcrypto";
 
+-- Friend lobbies are 1v1.
+alter table if exists public.lobbies
+  alter column max_players set default 2;
+
 create table if not exists public.lobbies (
   id uuid primary key default gen_random_uuid(),
   code text not null unique,
   host_name text not null,
   status text not null default 'open'
     check (status in ('open', 'full', 'in_progress', 'closed')),
-  max_players integer not null default 4
+  max_players integer not null default 2
     check (max_players between 2 and 8),
   created_at timestamptz not null default now()
 );
@@ -350,7 +354,7 @@ $$;
 create or replace function public.create_lobby(
   p_user_id uuid,
   p_display_name text,
-  p_max_players integer default 4,
+  p_max_players integer default 2,
   p_client_id uuid default null
 )
 returns jsonb
@@ -371,9 +375,8 @@ begin
   if char_length(v_name) < 2 then
     v_name := 'Guest' || (1000 + floor(random() * 9000)::int)::text;
   end if;
-  if p_max_players is null or p_max_players < 2 or p_max_players > 8 then
-    raise exception 'maxPlayers must be an integer between 2 and 8.' using errcode = '22023';
-  end if;
+  -- Friend and Find-match lobbies are 1v1.
+  p_max_players := 2;
 
   -- One active seat per Auth user (rolled back if insert fails).
   perform public._leave_user_lobbies(p_user_id);

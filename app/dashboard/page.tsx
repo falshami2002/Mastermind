@@ -379,6 +379,35 @@ function DashboardContent() {
     };
   }, [lobbyIdForMatch, lobbyStatusForMatch, canPlay]);
 
+  useEffect(() => {
+    // Only follow a live match while this dashboard still claims the lobby seat.
+    if (activeMatchId && lobbyIdForMatch) {
+      router.replace(`/match/${activeMatchId}`);
+    }
+  }, [activeMatchId, lobbyIdForMatch, router]);
+
+  useEffect(() => {
+    if (!(canPlay && lobbyIdForMatch) || activeMatchId) {
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setInterval(() => {
+      void getActiveMatchForLobby(lobbyIdForMatch)
+        .then((match) => {
+          if (!cancelled && match?.id) {
+            setActiveMatchId(match.id);
+          }
+        })
+        .catch(() => {
+          /* keep waiting; realtime / restore will retry */
+        });
+    }, 3000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [activeMatchId, canPlay, lobbyIdForMatch]);
+
   const refreshMatchmakingStatus = useCallback(async () => {
     if (!(canPlay && queueWaiting && !activeLobby)) {
       return;
@@ -594,7 +623,7 @@ function DashboardContent() {
     setBusy(true);
     setFormError(null);
     try {
-      const next = await createLobby(displayName, session.clientId);
+      const next = await createLobby(displayName, session.clientId, 2);
       const membership = membershipFromLobby(next, next.your_player_id);
       if (!membership) {
         throw new Error(
@@ -680,6 +709,7 @@ function DashboardContent() {
       const cleared = clearLobbyMembership();
       setSession(cleared);
       setActiveLobby(null);
+      setActiveMatchId(null);
       if (codeFromUrl.length >= 4) {
         setJoinCode(codeFromUrl);
       }

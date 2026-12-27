@@ -9,6 +9,7 @@ import {
   openAnswerFor,
   raiseBid,
   resolvePhaseTimeout,
+  revealNextCrest,
   splitPromptWords,
   startProve,
   submitAnswer,
@@ -86,6 +87,7 @@ describe("match engine", () => {
     expect(first.prompt_payload.used_question_ids).toEqual(["q1"]);
     expect(first.prompt_payload.words).toEqual(["Q1"]);
     expect(first.prompt_payload.stream_started_at).toBeTruthy();
+    expect(first.phase_ends_at).toBeTruthy();
     expect(() => openAnswerFor(first, "p1")).toThrow("Use buzz for this mode.");
   });
 
@@ -115,8 +117,10 @@ describe("match engine", () => {
     let match = baseMatch();
     match = claimBuzz(match, "p1");
     expect(match.phase).toBe("answering");
+    expect(match.phase_ends_at).toBeTruthy();
     match = submitAnswer(match, "p1", "Messi");
     expect(match.phase).toBe("between");
+    expect(match.phase_ends_at).toBeTruthy();
     expect(match.players[0]?.score).toBe(1);
   });
 
@@ -126,6 +130,7 @@ describe("match engine", () => {
     match = submitAnswer(match, "p1", "wrong");
     expect(match.phase).toBe("steal");
     expect(match.answering_player_id).toBe("p2");
+    expect(match.phase_ends_at).toBeTruthy();
     match = submitAnswer(match, "p2", "Messi");
     expect(match.players[1]?.score).toBe(1);
     expect(match.phase).toBe("between");
@@ -169,6 +174,88 @@ describe("match engine", () => {
     );
     expect(match.prompt_payload.revealed).toBe(0);
     expect(match.phase).toBe("open");
+    expect(match.phase_ends_at).toBeTruthy();
+    const shortened = new Date(Date.now() + 1000).toISOString();
+    const revealed = revealNextCrest({
+      ...match,
+      phase_ends_at: shortened,
+    });
+    expect(revealed.prompt_payload.revealed).toBe(1);
+    expect(Date.parse(revealed.phase_ends_at ?? "")).toBeGreaterThan(
+      Date.parse(shortened)
+    );
+    expect(() =>
+      revealNextCrest({
+        ...match,
+        phase_ends_at: new Date(Date.now() - 1000).toISOString(),
+      })
+    ).toThrow("Timer expired. Refresh and try again.");
+  });
+
+  it("times out idle Lies bidding into between", () => {
+    let match = applyQuestion(
+      { ...baseMatch(), mode: "lies" },
+      {
+        id: "l0",
+        mode: "lies",
+        prompt_text: "How many?",
+        answer_key: "3",
+        payload: {},
+      },
+      0
+    );
+    match = {
+      ...match,
+      phase_ends_at: new Date(Date.now() - 1000).toISOString(),
+    };
+    match = resolvePhaseTimeout(match);
+    expect(match.phase).toBe("between");
+    expect(match.phase_ends_at).toBeTruthy();
+    expect(match.players[0]?.score).toBe(0);
+  });
+
+  it("awards an unchallenged Lies bid when the open clock expires", () => {
+    let match = applyQuestion(
+      { ...baseMatch(), mode: "lies" },
+      {
+        id: "l3",
+        mode: "lies",
+        prompt_text: "How many?",
+        answer_key: "3",
+        payload: {},
+      },
+      0
+    );
+    match = raiseBid(match, "p1");
+    match = {
+      ...match,
+      phase_ends_at: new Date(Date.now() - 1000).toISOString(),
+    };
+    match = resolvePhaseTimeout(match);
+    expect(match.phase).toBe("between");
+    expect(match.players[0]?.score).toBe(1);
+  });
+
+  it("rejects a late answer after the clock expires", () => {
+    let match = claimBuzz(baseMatch(), "p1");
+    match = {
+      ...match,
+      phase_ends_at: new Date(Date.now() - 1000).toISOString(),
+    };
+    expect(() => submitAnswer(match, "p1", "Messi")).toThrow(
+      "Answer window expired."
+    );
+  });
+
+  it("times out unanswered buzzer turns into a steal", () => {
+    let match = claimBuzz(baseMatch(), "p1");
+    match = {
+      ...match,
+      phase_ends_at: new Date(Date.now() - 1000).toISOString(),
+    };
+    match = resolvePhaseTimeout(match);
+    expect(match.phase).toBe("steal");
+    expect(match.answering_player_id).toBe("p2");
   });
 
   it("runs Lies bid → challenge → prove list", () => {
@@ -184,6 +271,7 @@ describe("match engine", () => {
       0
     );
     expect(match.phase).toBe("open");
+    expect(match.phase_ends_at).toBeTruthy();
     match = raiseBid(match, "p1");
     match = raiseBid(match, "p2");
     expect(match.prompt_payload.bid).toBe(2);

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FifaButton } from "@/app/components/fifa/FifaButton";
 import { FifaField } from "@/app/components/fifa/FifaField";
@@ -7,11 +8,13 @@ import { Panel } from "@/app/components/fifa/Panel";
 import { useMatchRealtime } from "@/app/components/match/useMatchRealtime";
 import { FIFA_COLORS } from "@/app/theme/fifa";
 import { getGameMode } from "@/lib/game-modes";
+import { leaveLobby } from "@/lib/lobby-api";
 import {
   advanceMatch,
   answerMatch,
   buzzMatch,
   challengeMatchBid,
+  getActiveMatchForLobby,
   getMatch,
   MatchApiError,
   passMatchTurn,
@@ -22,6 +25,7 @@ import {
 } from "@/lib/match-api";
 import { visibleBuzzerPrompt } from "@/lib/match-engine";
 import type { MatchPublic } from "@/lib/match-types";
+import { clearLobbyMembership, loadPlayerSession } from "@/lib/player-session";
 
 /** Slow safety net if a broadcast is dropped. */
 const FALLBACK_POLL_MS = 12_000;
@@ -52,6 +56,7 @@ function turnChanged(previous: MatchPublic, next: MatchPublic): boolean {
 }
 
 export function LiveMatchBoard({ initialMatch }: Props) {
+  const router = useRouter();
   const [match, setMatch] = useState(initialMatch);
   const [answer, setAnswer] = useState("");
   const [busy, setBusy] = useState(false);
@@ -84,6 +89,31 @@ export function LiveMatchBoard({ initialMatch }: Props) {
     enabled: match.status === "active",
     onRefresh: refreshFromServer,
   });
+
+  // After full time, follow the lobby into the next series match.
+  useEffect(() => {
+    if (match.status !== "finished") {
+      return;
+    }
+    let cancelled = false;
+    const enterNextMatch = () => {
+      void getActiveMatchForLobby(match.lobby_id)
+        .then((next) => {
+          if (!cancelled && next?.id && next.id !== match.id) {
+            router.replace(`/match/${next.id}`);
+          }
+        })
+        .catch(() => {
+          /* stay on full time until the lobby or a later poll finds a match */
+        });
+    };
+    enterNextMatch();
+    const timer = window.setInterval(enterNextMatch, 2500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [match.id, match.lobby_id, match.status, router]);
 
   // Rare fallback if a peer broadcast is missed (leave/forfeit still wakes via seats).
   useEffect(() => {
@@ -152,6 +182,9 @@ export function LiveMatchBoard({ initialMatch }: Props) {
       .catch((err) => {
         if (err instanceof MatchApiError && err.match) {
           applyMatchSnapshot.current(err.match);
+        } else {
+          // Timeout rejected (clock skew / extended deadline) — reload server state.
+          void refreshFromServer();
         }
         // Slow retry — avoid posting /timeout on every 100ms tick.
         window.setTimeout(() => {
@@ -160,7 +193,14 @@ export function LiveMatchBoard({ initialMatch }: Props) {
           }
         }, 1000);
       });
-  }, [match.id, match.phase_ends_at, match.status, nowMs, notifyPeers]);
+  }, [
+    match.id,
+    match.phase_ends_at,
+    match.status,
+    nowMs,
+    notifyPeers,
+    refreshFromServer,
+  ]);
 
   const mode = getGameMode(match.mode);
   const youId = match.your_player_id ?? null;
@@ -217,6 +257,20 @@ export function LiveMatchBoard({ initialMatch }: Props) {
       }
       setError(err instanceof Error ? err.message : "Match action failed.");
     } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onLeaveMatch() {
+    setBusy(true);
+    setError(null);
+    try {
+      const session = loadPlayerSession();
+      await leaveLobby(match.lobby_id, session.clientId);
+      clearLobbyMembership();
+      router.push("/dashboard");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not leave match.");
       setBusy(false);
     }
   }
@@ -411,6 +465,26 @@ export function LiveMatchBoard({ initialMatch }: Props) {
                 variant="solid"
               >
                 Next question
+              </FifaButton>
+            ) : null}
+
+            {youId && match.status === "active" ? (
+              <FifaButton
+                disabled={busy}
+                onClick={() => void onLeaveMatch()}
+                variant="ghost"
+              >
+                {busy ? "Working…" : "Leave match"}
+              </FifaButton>
+            ) : null}
+
+            {youId && match.status === "finished" ? (
+              <FifaButton
+                disabled={busy}
+                onClick={() => router.push("/dashboard")}
+                variant="ghost"
+              >
+                Back to lobby
               </FifaButton>
             ) : null}
           </div>

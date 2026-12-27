@@ -37,7 +37,8 @@ export async function POST(request: Request) {
   }
 
   const displayName = ensureDisplayName(body.displayName ?? "");
-  const maxPlayers = Number(body.maxPlayers ?? 4);
+  // 1v1 matches only seat two players.
+  const maxPlayers = 2;
   const clientId = body.clientId?.trim() ?? "";
 
   if (!isUuid(clientId)) {

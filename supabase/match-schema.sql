@@ -402,7 +402,18 @@ begin
     set prompt_payload = coalesce(prompt_payload, '{}'::jsonb) || jsonb_build_object(
       'words', to_jsonb(string_to_array(trim(both from prompt_text), ' ')),
       'stream_started_at', to_char(timezone('utc', now()), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
-    )
+    ),
+        phase_ends_at = now() + (
+          greatest(
+            1,
+            coalesce(array_length(string_to_array(trim(both from prompt_text), ' '), 1), 1)
+          ) * 280 + 12000
+        ) * interval '1 millisecond'
+    where id = v_match.id
+    returning * into v_match;
+  elsif p_mode = 'career-paths' then
+    update public.matches
+    set phase_ends_at = now() + interval '20 seconds'
     where id = v_match.id
     returning * into v_match;
   elsif p_mode = 'what-do-you-know' then
@@ -433,7 +444,8 @@ begin
     update public.matches
     set prompt_payload = coalesce(prompt_payload, '{}'::jsonb) || jsonb_build_object(
       'bid', 0
-    )
+    ),
+        phase_ends_at = now() + interval '20 seconds'
     where id = v_match.id
     returning * into v_match;
   end if;
@@ -489,6 +501,10 @@ begin
     raise exception 'Buzzing is not open right now.' using errcode = 'P0001';
   end if;
 
+  if v_match.phase_ends_at is not null and v_match.phase_ends_at <= now() then
+    raise exception 'Buzz window expired.' using errcode = 'P0001';
+  end if;
+
   if v_match.buzz_player_id is not null then
     raise exception 'Someone already buzzed.' using errcode = 'P0001';
   end if;
@@ -506,6 +522,7 @@ begin
   set buzz_player_id = v_player.id,
       answering_player_id = v_player.id,
       phase = 'answering',
+      phase_ends_at = now() + interval '15 seconds',
       version = version + 1,
       updated_at = now()
   where id = p_match_id
