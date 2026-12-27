@@ -14,8 +14,10 @@ export const CAREER_OPEN_MS = 20_000;
 export const BUZZ_ANSWER_MS = 15_000;
 export const BUZZ_STEAL_MS = 10_000;
 export const LIES_PROVE_MS = 30_000;
+export const LIES_OPEN_MS = 20_000;
 export const WDYK_TURN_MS = 5000;
 export const TWENTY_Q_TURN_MS = 15_000;
+export const BETWEEN_MS = 8000;
 
 const PROMPT_WORD_SPLIT = /\s+/u;
 const LISTED_ANSWER_SPLIT = /[\n,;|/]+/u;
@@ -189,8 +191,23 @@ function withPhase(
   };
 }
 
+function toBetween(match: MatchRow, patch: Partial<MatchRow> = {}): MatchRow {
+  return withPhase(match, "between", {
+    answering_player_id: null,
+    buzz_player_id: null,
+    ...patch,
+    phase_ends_at: endsAt(BETWEEN_MS),
+  });
+}
+
 function endsAt(msFromNow: number): string {
   return new Date(Date.now() + msFromNow).toISOString();
+}
+
+function assertClockOpen(match: MatchRow, message: string): void {
+  if (match.phase_ends_at && Date.parse(match.phase_ends_at) <= Date.now()) {
+    throw new MatchEngineError(message, 409);
+  }
 }
 
 function buzzOpenMs(promptText: string, payload: MatchPromptPayload): number {
@@ -231,10 +248,7 @@ function finishCategoryIfNeeded(
     if (!winner) {
       return null;
     }
-    return withPhase(bumpScore(match, winner.id), "between", {
-      answering_player_id: null,
-      buzz_player_id: null,
-      phase_ends_at: null,
+    return toBetween(bumpScore(match, winner.id), {
       prompt_payload: {
         ...match.prompt_payload,
         lives,
@@ -242,10 +256,7 @@ function finishCategoryIfNeeded(
     });
   }
   if (alive.length === 0) {
-    return withPhase(match, "between", {
-      answering_player_id: null,
-      buzz_player_id: null,
-      phase_ends_at: null,
+    return toBetween(match, {
       prompt_payload: {
         ...match.prompt_payload,
         lives,
@@ -303,6 +314,15 @@ export function applyQuestion(
   if (match.mode === "lies") {
     payload.bid = 0;
     payload.bidder_id = undefined;
+    return withPhase(match, "open", {
+      question_index: index,
+      prompt_text: question.prompt_text,
+      prompt_payload: payload,
+      answer_key: question.answer_key,
+      buzz_player_id: null,
+      answering_player_id: null,
+      phase_ends_at: endsAt(LIES_OPEN_MS),
+    });
   }
 
   if (match.mode === "what-do-you-know") {
@@ -414,6 +434,7 @@ export function raiseBid(match: MatchRow, playerId: string): MatchRow {
   if (!match.players.some((player) => player.id === playerId)) {
     throw new MatchEngineError("You are not in this match.", 403);
   }
+  assertClockOpen(match, "Bidding window expired.");
   const current = match.prompt_payload.bid ?? 0;
   return {
     ...match,
@@ -422,6 +443,7 @@ export function raiseBid(match: MatchRow, playerId: string): MatchRow {
       bid: current + 1,
       bidder_id: playerId,
     },
+    phase_ends_at: endsAt(LIES_OPEN_MS),
     updated_at: new Date().toISOString(),
   };
 }
@@ -445,6 +467,7 @@ export function challengeBid(match: MatchRow, challengerId: string): MatchRow {
   if (!match.players.some((player) => player.id === challengerId)) {
     throw new MatchEngineError("You are not in this match.", 403);
   }
+  assertClockOpen(match, "Bidding window expired.");
   return withPhase(match, "answering", {
     answering_player_id: bidderId,
     buzz_player_id: bidderId,
@@ -465,6 +488,7 @@ export function startProve(match: MatchRow, playerId: string): MatchRow {
   if (bid < 1 || bidderId !== playerId) {
     throw new MatchEngineError("Only the current bidder can prove.", 409);
   }
+  assertClockOpen(match, "Bidding window expired.");
   return withPhase(match, "answering", {
     answering_player_id: playerId,
     buzz_player_id: playerId,
@@ -503,6 +527,7 @@ export function usePass(match: MatchRow, playerId: string): MatchRow {
   if (match.answering_player_id !== playerId) {
     throw new MatchEngineError("It is not your turn.", 403);
   }
+  assertClockOpen(match, "Turn expired.");
   const passes = {
     ...(match.prompt_payload.passes ?? defaultPasses(match)),
   };
@@ -537,38 +562,36 @@ export function resolvePhaseTimeout(match: MatchRow): MatchRow {
     const bidderId = match.answering_player_id;
     const stealId = bidderId ? opponentPlayerId(match, bidderId) : null;
     const scored = stealId ? bumpScore(match, stealId) : match;
-    return withPhase(scored, "between", {
-      answering_player_id: null,
-      buzz_player_id: null,
-      phase_ends_at: null,
-    });
+    return toBetween(scored);
+  }
+
+  if (match.mode === "lies" && match.phase === "open") {
+    const bid = match.prompt_payload.bid ?? 0;
+    const bidderId = match.prompt_payload.bidder_id;
+    // Unchallenged bid stands; an empty table just moves on.
+    if (bid > 0 && bidderId) {
+      return toBetween(bumpScore(match, bidderId));
+    }
+    return toBetween(match);
   }
 
   if (match.mode === "what-do-you-know" && match.phase === "answering") {
     const current = match.answering_player_id;
     if (!current) {
-      return withPhase(match, "between", { phase_ends_at: null });
+      return toBetween(match);
     }
     return loseWdykLife(match, current);
   }
 
   if (match.mode === "twenty-questions" && match.phase === "answering") {
-    return withPhase(match, "between", {
-      answering_player_id: null,
-      buzz_player_id: null,
-      phase_ends_at: null,
-    });
+    return toBetween(match);
   }
 
   if (
     (match.mode === "buzzer" || match.mode === "career-paths") &&
     match.phase === "open"
   ) {
-    return withPhase(match, "between", {
-      answering_player_id: null,
-      buzz_player_id: null,
-      phase_ends_at: null,
-    });
+    return toBetween(match);
   }
 
   if (
@@ -577,14 +600,10 @@ export function resolvePhaseTimeout(match: MatchRow): MatchRow {
   ) {
     const current = match.answering_player_id;
     if (!current) {
-      return withPhase(match, "between", {
-        answering_player_id: null,
-        buzz_player_id: null,
-        phase_ends_at: null,
-      });
+      return toBetween(match);
     }
     // Missed answer / steal clock — same outcome as a wrong lock-in.
-    return submitAnswer(match, current, "");
+    return applySubmittedAnswer(match, current, "");
   }
 
   throw new MatchEngineError("This phase does not time out.", 409);
@@ -604,24 +623,24 @@ export function submitAnswer(
   if (match.answering_player_id !== playerId) {
     throw new MatchEngineError("It is not your turn to answer.", 403);
   }
+  assertClockOpen(match, "Answer window expired.");
+  return applySubmittedAnswer(match, playerId, answer);
+}
 
+function applySubmittedAnswer(
+  match: MatchRow,
+  playerId: string,
+  answer: string
+): MatchRow {
   if (match.mode === "lies" && match.phase === "answering") {
     const bid = match.prompt_payload.bid ?? 0;
     const listed = countListedAnswers(answer);
     if (listed >= bid && bid > 0) {
-      return withPhase(bumpScore(match, playerId), "between", {
-        answering_player_id: null,
-        buzz_player_id: null,
-        phase_ends_at: null,
-      });
+      return toBetween(bumpScore(match, playerId));
     }
     const stealId = opponentPlayerId(match, playerId);
     const scored = stealId ? bumpScore(match, stealId) : match;
-    return withPhase(scored, "between", {
-      answering_player_id: null,
-      buzz_player_id: null,
-      phase_ends_at: null,
-    });
+    return toBetween(scored);
   }
 
   if (match.mode === "what-do-you-know" && match.phase === "answering") {
@@ -649,19 +668,12 @@ export function submitAnswer(
 
   if (match.phase === "answering") {
     if (correct) {
-      return withPhase(bumpScore(match, playerId), "between", {
-        answering_player_id: null,
-        buzz_player_id: null,
-        phase_ends_at: null,
-      });
+      return toBetween(bumpScore(match, playerId));
     }
     if (match.mode === "buzzer" || match.mode === "career-paths") {
       const stealId = opponentPlayerId(match, playerId);
       if (!stealId) {
-        return withPhase(match, "between", {
-          answering_player_id: null,
-          phase_ends_at: null,
-        });
+        return toBetween(match);
       }
       const nextPayload =
         match.mode === "career-paths"
@@ -677,31 +689,18 @@ export function submitAnswer(
       });
     }
     if (match.mode === "twenty-questions") {
-      return withPhase(match, "between", {
-        answering_player_id: null,
-        buzz_player_id: null,
-        phase_ends_at: null,
-      });
+      return toBetween(match);
     }
     const stealId = opponentPlayerId(match, playerId);
     const scored = stealId ? bumpScore(match, stealId) : match;
-    return withPhase(scored, "between", {
-      answering_player_id: null,
-      phase_ends_at: null,
-    });
+    return toBetween(scored);
   }
 
   // Steal phase
   if (correct) {
-    return withPhase(bumpScore(match, playerId), "between", {
-      answering_player_id: null,
-      phase_ends_at: null,
-    });
+    return toBetween(bumpScore(match, playerId));
   }
-  return withPhase(match, "between", {
-    answering_player_id: null,
-    phase_ends_at: null,
-  });
+  return toBetween(match);
 }
 
 export function advanceAfterBetween(

@@ -14,6 +14,7 @@ import {
   answerMatch,
   buzzMatch,
   challengeMatchBid,
+  getActiveMatchForLobby,
   getMatch,
   MatchApiError,
   passMatchTurn,
@@ -88,6 +89,31 @@ export function LiveMatchBoard({ initialMatch }: Props) {
     enabled: match.status === "active",
     onRefresh: refreshFromServer,
   });
+
+  // After full time, follow the lobby into the next series match.
+  useEffect(() => {
+    if (match.status !== "finished") {
+      return;
+    }
+    let cancelled = false;
+    const enterNextMatch = () => {
+      void getActiveMatchForLobby(match.lobby_id)
+        .then((next) => {
+          if (!cancelled && next?.id && next.id !== match.id) {
+            router.replace(`/match/${next.id}`);
+          }
+        })
+        .catch(() => {
+          /* stay on full time until the lobby or a later poll finds a match */
+        });
+    };
+    enterNextMatch();
+    const timer = window.setInterval(enterNextMatch, 2500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [match.id, match.lobby_id, match.status, router]);
 
   // Rare fallback if a peer broadcast is missed (leave/forfeit still wakes via seats).
   useEffect(() => {

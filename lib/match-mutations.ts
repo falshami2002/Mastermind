@@ -218,6 +218,9 @@ export async function revealCrestForUser(input: {
   matchId: string;
 }): Promise<MatchPublic> {
   const internal = await loadInternal(input.matchId);
+  if (!internal.players.some((player) => player.user_id === input.userId)) {
+    throw new MatchMutationError("You are not in this match.", 403);
+  }
   const { version } = internal;
   try {
     const next = engineRevealCrest(internal);
@@ -251,6 +254,9 @@ export async function advanceMatchForUser(input: {
   matchId: string;
 }): Promise<MatchPublic> {
   const internal = await loadInternal(input.matchId);
+  if (!internal.players.some((player) => player.user_id === input.userId)) {
+    throw new MatchMutationError("You are not in this match.", 403);
+  }
   const { version } = internal;
   try {
     const nextQuestion = await pickNextQuestion(
@@ -370,6 +376,23 @@ export async function resolveTimeoutForUser(input: {
   }
   const { version } = internal;
   try {
+    if (internal.phase === "between") {
+      if (
+        !internal.phase_ends_at ||
+        Date.parse(internal.phase_ends_at) > Date.now()
+      ) {
+        throw new MatchEngineError("Timer is still running.", 409);
+      }
+      const nextQuestion = await pickNextQuestion(
+        internal.mode,
+        internal.prompt_payload.used_question_ids ?? []
+      );
+      if (internal.question_total < 1) {
+        internal.question_total = questionTotalForMode(internal.mode);
+      }
+      const next = advanceAfterBetween(internal, nextQuestion);
+      return await saveState(input.userId, next, version);
+    }
     const next = engineResolveTimeout(internal);
     return await saveState(input.userId, next, version);
   } catch (error) {

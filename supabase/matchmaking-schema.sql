@@ -905,7 +905,8 @@ begin
     update public.matches
     set prompt_payload = coalesce(prompt_payload, '{}'::jsonb) || jsonb_build_object(
       'bid', 0
-    )
+    ),
+        phase_ends_at = now() + interval '20 seconds'
     where id = v_match.id
     returning * into v_match;
   end if;

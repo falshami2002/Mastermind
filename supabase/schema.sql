@@ -375,9 +375,8 @@ begin
   if char_length(v_name) < 2 then
     v_name := 'Guest' || (1000 + floor(random() * 9000)::int)::text;
   end if;
-  if p_max_players is null or p_max_players < 2 or p_max_players > 8 then
-    raise exception 'maxPlayers must be an integer between 2 and 8.' using errcode = '22023';
-  end if;
+  -- Friend and Find-match lobbies are 1v1.
+  p_max_players := 2;
 
   -- One active seat per Auth user (rolled back if insert fails).
   perform public._leave_user_lobbies(p_user_id);

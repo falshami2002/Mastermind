@@ -379,6 +379,32 @@ function DashboardContent() {
     };
   }, [lobbyIdForMatch, lobbyStatusForMatch, canPlay]);
 
+  useEffect(() => {
+    if (activeMatchId) {
+      router.replace(`/match/${activeMatchId}`);
+    }
+  }, [activeMatchId, router]);
+
+  useEffect(() => {
+    if (!(canPlay && lobbyIdForMatch) || activeMatchId) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      void getActiveMatchForLobby(lobbyIdForMatch)
+        .then((match) => {
+          if (match?.id) {
+            setActiveMatchId(match.id);
+          }
+        })
+        .catch(() => {
+          /* keep waiting; realtime / restore will retry */
+        });
+    }, 3000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [activeMatchId, canPlay, lobbyIdForMatch]);
+
   const refreshMatchmakingStatus = useCallback(async () => {
     if (!(canPlay && queueWaiting && !activeLobby)) {
       return;

@@ -11,7 +11,7 @@ Create a free project at [supabase.com](https://supabase.com), then in the SQL e
 3. `profile-schema.sql` — `player_stats` W/L
 4. `matchmaking-schema.sql` — shared queue, mode votes / playlists, sudden death
 
-Re-run after pulls that change these files. Friend lobbies default to **2** seats (1v1). Keep the **Data API** enabled; mutation RPCs stay **service_role** only.
+Re-run after pulls that change these files. Friend lobbies are forced to **2** seats (1v1). Keep the **Data API** enabled; mutation RPCs stay **service_role** only.
 
 App env (also set these in Netlify → Environment variables):
 
