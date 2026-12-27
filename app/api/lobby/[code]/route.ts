@@ -4,6 +4,7 @@ import {
   fetchLobbyWithPlayers,
   normalizeLobbyCode,
 } from "@/lib/lobbies";
+import { clientIp, rateLimitResponse, takeRateLimit } from "@/lib/rate-limit";
 import {
   isSupabaseConfigured,
   supabaseConfigErrorMessage,
@@ -16,7 +17,11 @@ type Params = {
   params: Promise<{ code: string }>;
 };
 
-export async function GET(_request: Request, { params }: Params) {
+export async function GET(request: Request, { params }: Params) {
+  const limited = takeRateLimit(`lobby-read:${clientIp(request)}`, 60, 60_000);
+  if (!limited.ok) {
+    return rateLimitResponse(limited.retryAfterSec);
+  }
   if (!isSupabaseConfigured()) {
     return NextResponse.json(
       { error: supabaseConfigErrorMessage() },

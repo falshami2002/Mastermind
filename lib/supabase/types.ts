@@ -97,6 +97,42 @@ export type Database = {
           },
         ];
       };
+      match_live_stream: {
+        Row: {
+          match_id: string;
+          question_index: number;
+          phase: string;
+          match_version: number;
+          visible_prompt: string;
+          visible_crests: string[];
+          stream_complete: boolean;
+          revealed: number;
+          updated_at: string;
+        };
+        Insert: {
+          match_id: string;
+          question_index?: number;
+          phase?: string;
+          match_version?: number;
+          visible_prompt?: string;
+          visible_crests?: string[];
+          stream_complete?: boolean;
+          revealed?: number;
+          updated_at?: string;
+        };
+        Update: {
+          match_id?: string;
+          question_index?: number;
+          phase?: string;
+          match_version?: number;
+          visible_prompt?: string;
+          visible_crests?: string[];
+          stream_complete?: boolean;
+          revealed?: number;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {
@@ -183,6 +219,19 @@ export type Database = {
           p_match_id: string;
         };
         Returns: Record<string, unknown>;
+      };
+      publish_match_live_stream: {
+        Args: {
+          p_match_id: string;
+          p_question_index: number;
+          p_phase: string;
+          p_match_version: number;
+          p_visible_prompt: string;
+          p_visible_crests: string[];
+          p_stream_complete: boolean;
+          p_revealed: number;
+        };
+        Returns: undefined;
       };
       get_player_stats: {
         Args: {

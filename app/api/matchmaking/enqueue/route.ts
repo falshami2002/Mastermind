@@ -3,6 +3,7 @@ import { ensureDisplayName } from "@/lib/display-names";
 import { LobbyMutationError } from "@/lib/lobby-mutations";
 import { enqueueMatchmakingForUser } from "@/lib/matchmaking-mutations";
 import { isUuid } from "@/lib/player-session";
+import { clientIp, rateLimitResponse, takeRateLimit } from "@/lib/rate-limit";
 import {
   isSupabaseConfigured,
   supabaseConfigErrorMessage,
@@ -17,6 +18,14 @@ type Body = {
 };
 
 export async function POST(request: Request) {
+  const limited = takeRateLimit(
+    `matchmaking-enqueue:${clientIp(request)}`,
+    10,
+    60_000
+  );
+  if (!limited.ok) {
+    return rateLimitResponse(limited.retryAfterSec);
+  }
   if (!isSupabaseConfigured()) {
     return NextResponse.json(
       { error: supabaseConfigErrorMessage() },

@@ -33,6 +33,8 @@ export type MatchPromptPayload = {
   used_answers?: string[];
   words?: string[];
   stream_started_at?: string;
+  /** False while Buzzer / Career Paths still have hidden words or clubs. */
+  stream_complete?: boolean;
   battery_player_id?: string;
   /** Question bank ids already used this match (avoid repeats). */
   used_question_ids?: string[];

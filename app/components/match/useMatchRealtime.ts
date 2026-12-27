@@ -5,11 +5,22 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 
+type StreamRow = {
+  question_index?: number;
+  match_version?: number;
+  visible_prompt?: string;
+  visible_crests?: string[];
+  stream_complete?: boolean;
+  revealed?: number;
+};
+
 type Options = {
   matchId: string | null;
   enabled?: boolean;
   /** Called when a peer (or seat row) signals the board should refresh. */
   onRefresh: () => void | Promise<void>;
+  /** Sanitized Buzzer/Career stream row from Realtime (no future words/clubs). */
+  onStream?: (stream: StreamRow) => void;
 };
 
 /**
@@ -19,6 +30,8 @@ type Options = {
  *   via GET /api/match/:id (sanitized MatchPublic — never trusts WS payloads).
  * - postgres_changes on `match_players` covers leave/forfeit/score updates
  *   that happen without a client broadcast.
+ * - postgres_changes on `match_live_stream` delivers the next visible Buzzer
+ *   word or Career club. That table never stores future prompt text.
  *
  * We intentionally do NOT subscribe to `matches` postgres_changes: that row
  * still holds `answer_key` in the WAL and must not ride the websocket.
@@ -27,15 +40,21 @@ export function useMatchRealtime({
   matchId,
   enabled = true,
   onRefresh,
+  onStream,
 }: Options) {
   const [isConnected, setIsConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const onRefreshRef = useRef(onRefresh);
+  const onStreamRef = useRef(onStream);
   const channelRef = useRef<RealtimeChannel | null>(null);
 
   useEffect(() => {
     onRefreshRef.current = onRefresh;
   }, [onRefresh]);
+
+  useEffect(() => {
+    onStreamRef.current = onStream;
+  }, [onStream]);
 
   const notifyPeers = useCallback(() => {
     const channel = channelRef.current;
@@ -89,6 +108,21 @@ export function useMatchRealtime({
             filter: `match_id=eq.${subscribedMatchId}`,
           },
           wake
+        )
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "match_live_stream",
+            filter: `match_id=eq.${subscribedMatchId}`,
+          },
+          (payload) => {
+            const row = (payload.new ?? {}) as StreamRow;
+            if (!cancelled) {
+              onStreamRef.current?.(row);
+            }
+          }
         )
         .subscribe((status) => {
           if (cancelled) {
