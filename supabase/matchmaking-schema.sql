@@ -200,7 +200,7 @@ begin
   update public.lobbies
   set host_name = v_host.display_name,
       status = case
-        when status = 'full' and v_count < least(max_players, 2) then 'open'
+        when status = 'full' and v_count < max_players then 'open'
         else status
       end,
       mode_votes = case
