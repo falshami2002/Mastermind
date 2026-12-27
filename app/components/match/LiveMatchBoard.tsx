@@ -169,13 +169,18 @@ export function LiveMatchBoard({ initialMatch }: Props) {
   const mode = getGameMode(match.mode);
   const youId = match.your_player_id ?? null;
   const isAnswering = Boolean(youId && match.answering_player_id === youId);
+  const timerExpired = Boolean(
+    match.phase_ends_at && Date.parse(match.phase_ends_at) <= nowMs
+  );
   const canBuzz =
     (match.mode === "buzzer" || match.mode === "career-paths") &&
     match.phase === "open" &&
-    match.status === "active";
+    match.status === "active" &&
+    !timerExpired;
   const canReveal =
     match.mode === "career-paths" &&
-    (match.phase === "open" || match.phase === "steal");
+    (match.phase === "open" || match.phase === "steal") &&
+    !timerExpired;
   const canAdvance = match.phase === "between";
   const bid = match.prompt_payload.bid ?? 0;
   const bidderId = match.prompt_payload.bidder_id ?? null;

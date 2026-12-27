@@ -183,6 +183,12 @@ describe("match engine", () => {
     expect(Date.parse(revealed.phase_ends_at ?? "")).toBeGreaterThan(
       Date.parse(shortened)
     );
+    expect(() =>
+      revealNextCrest({
+        ...match,
+        phase_ends_at: new Date(Date.now() - 1000).toISOString(),
+      })
+    ).toThrow("Timer expired. Refresh and try again.");
   });
 
   it("times out unanswered buzzer turns into a steal", () => {

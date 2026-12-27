@@ -355,6 +355,9 @@ export function claimBuzz(match: MatchRow, playerId: string): MatchRow {
   if (match.phase !== "open") {
     throw new MatchEngineError("Buzzing is not open right now.", 409);
   }
+  if (match.phase_ends_at && Date.parse(match.phase_ends_at) <= Date.now()) {
+    throw new MatchEngineError("Buzz window expired.", 409);
+  }
   if (match.buzz_player_id) {
     throw new MatchEngineError("Someone already buzzed.", 409);
   }
@@ -375,6 +378,9 @@ export function revealNextCrest(match: MatchRow): MatchRow {
   }
   if (match.phase !== "open" && match.phase !== "steal") {
     throw new MatchEngineError("Cannot reveal a crest in this phase.", 409);
+  }
+  if (match.phase_ends_at && Date.parse(match.phase_ends_at) <= Date.now()) {
+    throw new MatchEngineError("Timer expired. Refresh and try again.", 409);
   }
   const crests = match.prompt_payload.crests ?? [];
   const revealed = match.prompt_payload.revealed ?? 0;
