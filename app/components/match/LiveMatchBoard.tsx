@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FifaButton } from "@/app/components/fifa/FifaButton";
 import { FifaField } from "@/app/components/fifa/FifaField";
@@ -7,6 +8,7 @@ import { Panel } from "@/app/components/fifa/Panel";
 import { useMatchRealtime } from "@/app/components/match/useMatchRealtime";
 import { FIFA_COLORS } from "@/app/theme/fifa";
 import { getGameMode } from "@/lib/game-modes";
+import { leaveLobby } from "@/lib/lobby-api";
 import {
   advanceMatch,
   answerMatch,
@@ -22,6 +24,7 @@ import {
 } from "@/lib/match-api";
 import { visibleBuzzerPrompt } from "@/lib/match-engine";
 import type { MatchPublic } from "@/lib/match-types";
+import { clearLobbyMembership, loadPlayerSession } from "@/lib/player-session";
 
 /** Slow safety net if a broadcast is dropped. */
 const FALLBACK_POLL_MS = 12_000;
@@ -52,6 +55,7 @@ function turnChanged(previous: MatchPublic, next: MatchPublic): boolean {
 }
 
 export function LiveMatchBoard({ initialMatch }: Props) {
+  const router = useRouter();
   const [match, setMatch] = useState(initialMatch);
   const [answer, setAnswer] = useState("");
   const [busy, setBusy] = useState(false);
@@ -217,6 +221,20 @@ export function LiveMatchBoard({ initialMatch }: Props) {
       }
       setError(err instanceof Error ? err.message : "Match action failed.");
     } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onLeaveMatch() {
+    setBusy(true);
+    setError(null);
+    try {
+      const session = loadPlayerSession();
+      await leaveLobby(match.lobby_id, session.clientId);
+      clearLobbyMembership();
+      router.push("/dashboard");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not leave match.");
       setBusy(false);
     }
   }
@@ -411,6 +429,16 @@ export function LiveMatchBoard({ initialMatch }: Props) {
                 variant="solid"
               >
                 Next question
+              </FifaButton>
+            ) : null}
+
+            {youId ? (
+              <FifaButton
+                disabled={busy}
+                onClick={() => void onLeaveMatch()}
+                variant="ghost"
+              >
+                {busy ? "Working…" : "Leave match"}
               </FifaButton>
             ) : null}
           </div>

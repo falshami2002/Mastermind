@@ -37,7 +37,7 @@ export async function POST(request: Request) {
   }
 
   const displayName = ensureDisplayName(body.displayName ?? "");
-  const maxPlayers = Number(body.maxPlayers ?? 4);
+  const maxPlayers = Number(body.maxPlayers ?? 2);
   const clientId = body.clientId?.trim() ?? "";
 
   if (!isUuid(clientId)) {

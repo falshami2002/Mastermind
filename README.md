@@ -57,7 +57,7 @@ Live boards subscribe to a `match:<id>` channel: peers broadcast a refresh wake 
 
 Mutations require a signed-in Supabase Auth cookie session (`401` otherwise) and `SUPABASE_SERVICE_ROLE_KEY`.
 
-- `POST /api/create-lobby` `{ "displayName": "Firas", "clientId": "<uuid>", "maxPlayers": 4 }`
+- `POST /api/create-lobby` `{ "displayName": "Firas", "clientId": "<uuid>", "maxPlayers": 2 }`
 - `POST /api/join-lobby` `{ "code": "ABC123", "displayName": "Alex", "clientId": "<uuid>" }`
 - `POST /api/leave-lobby` `{ "lobbyId": "<uuid>", "clientId": "<uuid>" }` (`clientId` optional)
 - `GET /api/my-lobby` (signed-in seat restore; `{ "lobby": null }` when none)

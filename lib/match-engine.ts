@@ -8,6 +8,11 @@ import type {
 } from "@/lib/match-types";
 
 export const BUZZER_MS_PER_WORD = 280;
+/** Extra buzz window after the full Buzzer prompt has streamed. */
+export const BUZZ_WINDOW_MS = 12_000;
+export const CAREER_OPEN_MS = 20_000;
+export const BUZZ_ANSWER_MS = 15_000;
+export const BUZZ_STEAL_MS = 10_000;
 export const LIES_PROVE_MS = 30_000;
 export const WDYK_TURN_MS = 5000;
 export const TWENTY_Q_TURN_MS = 15_000;
@@ -188,6 +193,12 @@ function endsAt(msFromNow: number): string {
   return new Date(Date.now() + msFromNow).toISOString();
 }
 
+function buzzOpenMs(promptText: string, payload: MatchPromptPayload): number {
+  const words = payload.words ?? splitPromptWords(promptText);
+  const streamMs = Math.max(1, words.length) * BUZZER_MS_PER_WORD;
+  return streamMs + BUZZ_WINDOW_MS;
+}
+
 function defaultLives(match: MatchRow): Record<string, number> {
   const lives: Record<string, number> = {};
   for (const player of match.players) {
@@ -265,6 +276,30 @@ export function applyQuestion(
     payload.stream_started_at = new Date().toISOString();
   }
 
+  if (match.mode === "career-paths") {
+    return withPhase(match, "open", {
+      question_index: index,
+      prompt_text: question.prompt_text,
+      prompt_payload: payload,
+      answer_key: question.answer_key,
+      buzz_player_id: null,
+      answering_player_id: null,
+      phase_ends_at: endsAt(CAREER_OPEN_MS),
+    });
+  }
+
+  if (match.mode === "buzzer") {
+    return withPhase(match, "open", {
+      question_index: index,
+      prompt_text: question.prompt_text,
+      prompt_payload: payload,
+      answer_key: question.answer_key,
+      buzz_player_id: null,
+      answering_player_id: null,
+      phase_ends_at: endsAt(buzzOpenMs(question.prompt_text, payload)),
+    });
+  }
+
   if (match.mode === "lies") {
     payload.bid = 0;
     payload.bidder_id = undefined;
@@ -330,7 +365,7 @@ export function claimBuzz(match: MatchRow, playerId: string): MatchRow {
   return withPhase(match, "answering", {
     buzz_player_id: playerId,
     answering_player_id: playerId,
-    phase_ends_at: null,
+    phase_ends_at: endsAt(BUZZ_ANSWER_MS),
   });
 }
 
@@ -516,6 +551,33 @@ export function resolvePhaseTimeout(match: MatchRow): MatchRow {
     });
   }
 
+  if (
+    (match.mode === "buzzer" || match.mode === "career-paths") &&
+    match.phase === "open"
+  ) {
+    return withPhase(match, "between", {
+      answering_player_id: null,
+      buzz_player_id: null,
+      phase_ends_at: null,
+    });
+  }
+
+  if (
+    (match.mode === "buzzer" || match.mode === "career-paths") &&
+    (match.phase === "answering" || match.phase === "steal")
+  ) {
+    const current = match.answering_player_id;
+    if (!current) {
+      return withPhase(match, "between", {
+        answering_player_id: null,
+        buzz_player_id: null,
+        phase_ends_at: null,
+      });
+    }
+    // Missed answer / steal clock — same outcome as a wrong lock-in.
+    return submitAnswer(match, current, "");
+  }
+
   throw new MatchEngineError("This phase does not time out.", 409);
 }
 
@@ -602,7 +664,7 @@ export function submitAnswer(
       return withPhase(match, "steal", {
         answering_player_id: stealId,
         prompt_payload: nextPayload,
-        phase_ends_at: null,
+        phase_ends_at: endsAt(BUZZ_STEAL_MS),
       });
     }
     if (match.mode === "twenty-questions") {

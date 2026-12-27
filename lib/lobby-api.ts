@@ -25,7 +25,7 @@ async function postLobby(
 export function createLobby(
   displayName: string,
   clientId: string,
-  maxPlayers = 4
+  maxPlayers = 2
 ) {
   return postLobby("/api/create-lobby", { displayName, maxPlayers, clientId });
 }

@@ -7,13 +7,18 @@
 
 create extension if not exists "pgcrypto";
 
+-- Friend lobbies are 1v1. Existing projects should also run:
+--   alter table public.lobbies alter column max_players set default 2;
+alter table if exists public.lobbies
+  alter column max_players set default 2;
+
 create table if not exists public.lobbies (
   id uuid primary key default gen_random_uuid(),
   code text not null unique,
   host_name text not null,
   status text not null default 'open'
     check (status in ('open', 'full', 'in_progress', 'closed')),
-  max_players integer not null default 4
+  max_players integer not null default 2
     check (max_players between 2 and 8),
   created_at timestamptz not null default now()
 );
@@ -123,7 +128,7 @@ begin
   update public.lobbies
   set host_name = v_host.display_name,
       status = case
-        when status = 'full' and v_count < max_players then 'open'
+        when status = 'full' and v_count < least(max_players, 2) then 'open'
         else status
       end
   where id = p_lobby_id;
@@ -350,7 +355,7 @@ $$;
 create or replace function public.create_lobby(
   p_user_id uuid,
   p_display_name text,
-  p_max_players integer default 4,
+  p_max_players integer default 2,
   p_client_id uuid default null
 )
 returns jsonb
@@ -503,7 +508,7 @@ begin
   from public.lobby_players
   where lobby_id = v_lobby.id;
 
-  if v_count >= v_lobby.max_players then
+  if v_count >= least(v_lobby.max_players, 2) then
     update public.lobbies set status = 'full' where id = v_lobby.id;
     return jsonb_build_object(
       'error', 'Lobby is full.',
@@ -544,7 +549,7 @@ begin
   from public.lobby_players
   where lobby_id = v_lobby.id;
 
-  if v_count >= v_lobby.max_players then
+  if v_count >= least(v_lobby.max_players, 2) then
     update public.lobbies set status = 'full' where id = v_lobby.id;
     v_lobby.status := 'full';
   end if;

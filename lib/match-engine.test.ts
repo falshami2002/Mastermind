@@ -86,6 +86,7 @@ describe("match engine", () => {
     expect(first.prompt_payload.used_question_ids).toEqual(["q1"]);
     expect(first.prompt_payload.words).toEqual(["Q1"]);
     expect(first.prompt_payload.stream_started_at).toBeTruthy();
+    expect(first.phase_ends_at).toBeTruthy();
     expect(() => openAnswerFor(first, "p1")).toThrow("Use buzz for this mode.");
   });
 
@@ -115,6 +116,7 @@ describe("match engine", () => {
     let match = baseMatch();
     match = claimBuzz(match, "p1");
     expect(match.phase).toBe("answering");
+    expect(match.phase_ends_at).toBeTruthy();
     match = submitAnswer(match, "p1", "Messi");
     expect(match.phase).toBe("between");
     expect(match.players[0]?.score).toBe(1);
@@ -126,6 +128,7 @@ describe("match engine", () => {
     match = submitAnswer(match, "p1", "wrong");
     expect(match.phase).toBe("steal");
     expect(match.answering_player_id).toBe("p2");
+    expect(match.phase_ends_at).toBeTruthy();
     match = submitAnswer(match, "p2", "Messi");
     expect(match.players[1]?.score).toBe(1);
     expect(match.phase).toBe("between");
@@ -169,6 +172,18 @@ describe("match engine", () => {
     );
     expect(match.prompt_payload.revealed).toBe(0);
     expect(match.phase).toBe("open");
+    expect(match.phase_ends_at).toBeTruthy();
+  });
+
+  it("times out unanswered buzzer turns into a steal", () => {
+    let match = claimBuzz(baseMatch(), "p1");
+    match = {
+      ...match,
+      phase_ends_at: new Date(Date.now() - 1000).toISOString(),
+    };
+    match = resolvePhaseTimeout(match);
+    expect(match.phase).toBe("steal");
+    expect(match.answering_player_id).toBe("p2");
   });
 
   it("runs Lies bid → challenge → prove list", () => {

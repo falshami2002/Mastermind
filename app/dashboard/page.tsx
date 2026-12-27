@@ -594,7 +594,7 @@ function DashboardContent() {
     setBusy(true);
     setFormError(null);
     try {
-      const next = await createLobby(displayName, session.clientId);
+      const next = await createLobby(displayName, session.clientId, 2);
       const membership = membershipFromLobby(next, next.your_player_id);
       if (!membership) {
         throw new Error(
