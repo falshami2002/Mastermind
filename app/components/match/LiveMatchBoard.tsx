@@ -24,13 +24,14 @@ import {
   revealMatchCrest,
   tickMatchStream,
 } from "@/lib/match-api";
-import { BUZZER_MS_PER_WORD } from "@/lib/match-engine";
 import { applyLiveStream, mergeMatchSnapshot } from "@/lib/match-public";
 import type { MatchPublic } from "@/lib/match-types";
 import { clearLobbyMembership, loadPlayerSession } from "@/lib/player-session";
 
 /** Slow safety net if a broadcast is dropped. */
 const FALLBACK_POLL_MS = 12_000;
+/** If the server stream misses a word, one seated board can catch up. */
+const BUZZER_STALL_MS = 1500;
 
 type Props = {
   initialMatch: MatchPublic;
@@ -65,6 +66,7 @@ export function LiveMatchBoard({ initialMatch }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const resolvingTimeoutFor = useRef<string | null>(null);
+  const lastStreamAdvanceAt = useRef(Date.now());
   const applyMatchSnapshot = useRef((next: MatchPublic) => {
     setMatch((current) => {
       const merged = mergeMatchSnapshot(current, next);
@@ -73,6 +75,13 @@ export function LiveMatchBoard({ initialMatch }: Props) {
       }
       if (turnChanged(current, merged)) {
         setAnswer("");
+      }
+      if (
+        merged.prompt_text !== current.prompt_text ||
+        (merged.prompt_payload.crests?.length ?? 0) !==
+          (current.prompt_payload.crests?.length ?? 0)
+      ) {
+        lastStreamAdvanceAt.current = Date.now();
       }
       return merged;
     });
@@ -99,8 +108,8 @@ export function LiveMatchBoard({ initialMatch }: Props) {
       if (!(stream.visible_prompt || stream.visible_crests)) {
         return;
       }
-      setMatch((current) =>
-        applyLiveStream(current, {
+      setMatch((current) => {
+        const next = applyLiveStream(current, {
           question_index: stream.question_index ?? current.question_index,
           match_version: stream.match_version ?? current.version,
           visible_prompt: stream.visible_prompt ?? current.prompt_text,
@@ -109,8 +118,12 @@ export function LiveMatchBoard({ initialMatch }: Props) {
             : (current.prompt_payload.crests ?? []),
           stream_complete: Boolean(stream.stream_complete),
           revealed: stream.revealed ?? current.prompt_payload.revealed ?? 0,
-        })
-      );
+        });
+        if (next !== current) {
+          lastStreamAdvanceAt.current = Date.now();
+        }
+        return next;
+      });
     },
     []
   );
@@ -180,8 +193,9 @@ export function LiveMatchBoard({ initialMatch }: Props) {
     };
   }, [match.status, match.mode, match.phase_ends_at]);
 
-  // Drive the public stream from the server clock; Realtime fans each new
-  // word/club out to the other seat. GET/tick responses are already sanitized.
+  // Career still ticks so a missed reveal publish cannot hide the next club.
+  // Buzzer words are published by the server clock; a seated board ticks only
+  // if that prefix stops advancing.
   useEffect(() => {
     if (
       match.status !== "active" ||
@@ -199,17 +213,31 @@ export function LiveMatchBoard({ initialMatch }: Props) {
         .then((next) => {
           if (!cancelled) {
             applyMatchSnapshot.current(next);
+            lastStreamAdvanceAt.current = Date.now();
           }
         })
         .catch(() => {
           /* clock tick will retry */
         });
     };
-    pushStream();
-    const timer = window.setInterval(
-      pushStream,
-      match.mode === "buzzer" ? BUZZER_MS_PER_WORD : 1000
-    );
+    if (match.mode === "career-paths") {
+      pushStream();
+      const timer = window.setInterval(pushStream, 1000);
+      return () => {
+        cancelled = true;
+        window.clearInterval(timer);
+      };
+    }
+    lastStreamAdvanceAt.current = Date.now();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "hidden") {
+        return;
+      }
+      if (Date.now() - lastStreamAdvanceAt.current < BUZZER_STALL_MS) {
+        return;
+      }
+      pushStream();
+    }, 750);
     return () => {
       cancelled = true;
       window.clearInterval(timer);

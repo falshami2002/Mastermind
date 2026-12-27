@@ -1,3 +1,4 @@
+import { startBuzzerStreamJob } from "@/lib/buzzer-stream";
 import type { GameModeId } from "@/lib/game-modes";
 import { isGameModeId } from "@/lib/game-modes";
 import {
@@ -140,6 +141,7 @@ async function saveState(
 
   const saved = asPublic(data);
   await publishLiveStream(saved);
+  await startBuzzerStreamJob(saved);
   return saved;
 }
 
@@ -182,6 +184,7 @@ export async function startMatchForUser(input: {
   }
   const match = asPublic(data);
   await publishLiveStream(match);
+  await startBuzzerStreamJob(match);
   return match;
 }
 
