@@ -11,7 +11,7 @@ Create a free project at [supabase.com](https://supabase.com), then in the SQL e
 3. `profile-schema.sql` — `player_stats` W/L
 4. `matchmaking-schema.sql` — shared queue, mode votes / playlists, sudden death
 
-Re-run after pulls that change these files. Friend lobbies are forced to **2** seats (1v1). Keep the **Data API** enabled for service-role PostgREST; `anon` has no table grants, and `authenticated` may `SELECT` only seated match/queue rows needed for Realtime. Mutation RPCs stay **service_role** only.
+Re-run after pulls that change these files. Friend lobbies are forced to **2** seats (1v1). Keep the **Data API** enabled for service-role PostgREST; `anon` has no table grants, and `authenticated` may `SELECT` only seated match/queue rows needed for Realtime. Mutation RPCs stay **service_role** only. `schema.sql` also revokes PostgreSQL's **global** default `EXECUTE` grant to `PUBLIC` on new functions, because a schema-scoped revoke cannot remove that grant.
 
 App env (also set these in Netlify → Environment variables):
 

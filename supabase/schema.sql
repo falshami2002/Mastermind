@@ -9,10 +9,14 @@ create extension if not exists "pgcrypto";
 
 -- Data API stays on for service-role PostgREST. New public objects must not
 -- auto-grant to anon/authenticated; each table/function grants explicitly.
+-- PUBLIC EXECUTE on functions is a global Postgres default, so revoke it
+-- without IN SCHEMA. Per-schema REVOKE cannot remove a global grant.
+alter default privileges for role postgres
+  revoke execute on functions from public;
 alter default privileges for role postgres in schema public
   revoke all on tables from anon, authenticated;
 alter default privileges for role postgres in schema public
-  revoke all on functions from public, anon, authenticated;
+  revoke all on functions from anon, authenticated;
 alter default privileges for role postgres in schema public
   revoke all on sequences from anon, authenticated;
 alter default privileges for role postgres in schema public
